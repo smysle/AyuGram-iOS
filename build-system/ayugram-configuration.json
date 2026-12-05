@@ -1,0 +1,14 @@
+{
+	"bundle_id": "one.ayugram.ios",
+	"display_name": "AyuGram",
+	"api_id": "0",
+	"api_hash": "00000000000000000000000000000000",
+	"team_id": "AYUGRAM001",
+	"is_internal_build": "false",
+	"is_appstore_build": "false",
+	"appstore_id": "0",
+	"app_specific_url_scheme": "tg",
+	"premium_iap_product_id": "",
+	"enable_siri": false,
+	"enable_icloud": false
+}
