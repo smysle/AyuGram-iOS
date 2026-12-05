@@ -1,0 +1,116 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      run_bazel_build:
+        description: "Also run self-hosted macOS 27 + Xcode 27.1+ Bazel verification"
+        type: boolean
+        default: false
+      configuration:
+        description: "Bazel build configuration when run_bazel_build is enabled"
+        type: choice
+        default: debug_sim_arm64
+        options:
+          - debug_sim_arm64
+          - release_arm64
+
+concurrency:
+  group: ayugram-ios-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Import Guards, Spec Validation & Swift Host Tests
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          submodules: false
+
+      - name: Verify Postbox and QuickJS import guards
+        run: |
+          python3 build-system/Make/PostboxImportCheck.py
+          python3 build-system/Make/QuickJSImportCheck.py
+
+      - name: Run build-system Make Python unit tests
+        run: |
+          python3 -m unittest discover -s build-system/Make/tests -v
+
+      - name: Validate JSON schemas, core-spec, and build configuration
+        run: |
+          for f in build-system/ayugram-configuration.json docs/core-spec/*.json; do
+            echo "Validating $f"
+            python3 -m json.tool "$f" >/dev/null
+          done
+
+      - name: Validate fake codesigning generator and IPA build script
+        run: |
+          bash -n build-system/ayugram/build_ipa.sh
+          python3 build-system/ayugram/prepare_codesigning.py \
+            --configuration build-system/ayugram-configuration.json \
+            --output build-input/ci-codesigning
+          build-system/ayugram/build_ipa.sh \
+            --dry-run \
+            --variant both \
+            --codesigning-path build-input/ci-codesigning
+          rm -rf build-input/ci-codesigning build-input/ayugram-runtime-configuration.json
+
+      - name: Run AyuSettings Swift unit tests (golden vectors + backup codec)
+        run: |
+          swift test --package-path submodules/AyuSettings -Xswiftc -warnings-as-errors
+
+      - name: Run AyuCore Swift unit tests (golden vectors + SQLCipher)
+        run: |
+          swift test --package-path submodules/AyuCore -Xswiftc -warnings-as-errors
+
+      - name: Build AyuUI module (SwiftPM host check)
+        run: |
+          swift build --package-path submodules/AyuUI -Xswiftc -warnings-as-errors
+
+  bazel-verify:
+    name: Self-Hosted Bazel & Xcode 27.1+ Verification
+    if: github.event_name == 'workflow_dispatch' && inputs.run_bazel_build == true
+    runs-on: [self-hosted, macOS, ARM64]
+
+    steps:
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Verify Postbox and QuickJS import guards
+        run: |
+          python3 build-system/Make/PostboxImportCheck.py
+          python3 build-system/Make/QuickJSImportCheck.py
+
+      - name: Generate fresh self-signed fake codesigning assets
+        run: |
+          python3 build-system/ayugram/prepare_codesigning.py \
+            --configuration build-system/ayugram-configuration.json \
+            --output build-input/ayugram-codesigning
+
+      - name: Run Bazel tests and iOS compilation checks for Ayu modules
+        run: |
+          BAZEL_BIN="$(python3 -c 'import sys, os; sys.path.insert(0, "build-system/Make"); import BazelLocation; print(BazelLocation.locate_bazel(os.getcwd(), None, None))')"
+          XCODE_DEV="$(xcode-select -p)"
+          "${BAZEL_BIN}" test --test_output=errors \
+            --linkopt="-Wl,-rpath,${XCODE_DEV}/Platforms/MacOSX.platform/Developer/usr/lib" \
+            --linkopt="-Wl,-rpath,${XCODE_DEV}/Platforms/MacOSX.platform/Developer/Library/Frameworks" \
+            --linkopt="-Wl,-rpath,${XCODE_DEV}/Platforms/MacOSX.platform/Developer/Library/PrivateFrameworks" \
+            //submodules/AyuSettings:AyuSettingsTests \
+            //submodules/AyuCore:AyuCoreTests
+          "${BAZEL_BIN}" build --apple_platform_type=ios --cpu=ios_sim_arm64 --ios_multi_cpus=sim_arm64 \
+            //submodules/AyuSettings:AyuSettings \
+            //submodules/AyuCore:AyuCore \
+            //submodules/AyuUI:AyuUI

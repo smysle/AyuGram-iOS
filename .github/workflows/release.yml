@@ -1,0 +1,147 @@
+name: Release IPA
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Release tag name (required when manually dispatched; defaults to v<app>-<short-sha>)"
+        type: string
+        required: false
+        default: ""
+      variants:
+        description: "IPA variant(s) to build"
+        type: choice
+        default: both
+        options:
+          - both
+          - full
+          - minimal
+      prerelease:
+        description: "Mark GitHub Release as prerelease"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ayugram-ios-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-release-ipa:
+    name: Build Unsigned Release IPAs (Full + Minimal)
+    runs-on: [self-hosted, macOS, ARM64]
+
+    steps:
+      - name: Checkout repository with full history and submodules
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Resolve release metadata
+        id: meta
+        run: |
+          APP_VERSION="$(python3 -c 'import json; print(json.load(open("versions.json"))["app"])')"
+          OFFSET="$(tr -d '[:space:]' < build_number_offset)"
+          COMMIT_COUNT="$(git rev-list --count HEAD)"
+          BUILD_NUMBER="$((COMMIT_COUNT + OFFSET))"
+          SHORT_SHA="$(git rev-parse --short HEAD)"
+
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG_NAME="${GITHUB_REF_NAME}"
+            IS_PRERELEASE="false"
+            if [[ "${TAG_NAME}" == *"-"* ]]; then
+              IS_PRERELEASE="true"
+            fi
+          else
+            TAG_NAME="${{ inputs.tag_name }}"
+            if [[ -z "${TAG_NAME}" ]]; then
+              TAG_NAME="v${APP_VERSION}-ayu-${SHORT_SHA}"
+            fi
+            IS_PRERELEASE="${{ inputs.prerelease }}"
+          fi
+
+          {
+            echo "app_version=${APP_VERSION}"
+            echo "build_number=${BUILD_NUMBER}"
+            echo "tag_name=${TAG_NAME}"
+            echo "is_prerelease=${IS_PRERELEASE}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Run preflight guards and Swift conformance tests
+        run: |
+          python3 build-system/Make/PostboxImportCheck.py
+          python3 build-system/Make/QuickJSImportCheck.py
+          swift test --package-path submodules/AyuSettings -Xswiftc -warnings-as-errors
+          swift test --package-path submodules/AyuCore -Xswiftc -warnings-as-errors
+          swift build --package-path submodules/AyuUI -Xswiftc -warnings-as-errors
+
+      - name: Build Full and Minimal IPAs
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          AYU_BUNDLE_ID: ${{ vars.AYU_BUNDLE_ID || 'one.ayugram.ios' }}
+          AYU_TEAM_ID: ${{ vars.AYU_TEAM_ID || 'AYUGRAM001' }}
+          BAZEL_USER_ROOT: ${{ vars.AYU_BAZEL_USER_ROOT || '' }}
+          BAZEL_CACHE_DIR: ${{ vars.AYU_BAZEL_CACHE_DIR || '' }}
+          BAZEL_CACHE_HOST: ${{ vars.AYU_BAZEL_CACHE_HOST || '' }}
+        run: |
+          VARIANT="${{ inputs.variants || 'both' }}"
+          build-system/ayugram/build_ipa.sh \
+            --variant "${VARIANT}" \
+            --configuration release_arm64 \
+            --build-number "${{ steps.meta.outputs.build_number }}" \
+            --output-dir build/release-artifacts \
+            --require-api-credentials
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: AyuGram-iOS-${{ steps.meta.outputs.tag_name }}
+          path: |
+            build/release-artifacts/AyuGram-iOS-*.ipa
+            build/release-artifacts/SHA256SUMS.txt
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag_name }}"
+          TITLE="AyuGram iOS ${{ steps.meta.outputs.app_version }} (${TAG})"
+          NOTES=$(cat <<EOF
+          ## AyuGram for iOS — ${TAG}
+
+          - **Upstream Telegram-iOS Base**: \`${{ steps.meta.outputs.app_version }}\` (build \`${{ steps.meta.outputs.build_number }}\`)
+          - **Bundle ID**: \`one.ayugram.ios\`
+
+          ### Artifacts
+          - \`AyuGram-iOS-full.ipa\` — Full build with all iOS app extensions (recommended for **TrollStore** and **paid Apple Developer certificates** via Feather / Signulous / Sideloadly).
+          - \`AyuGram-iOS-minimal.ipa\` — Single-App-ID build (\`--disableExtensions\`, recommended for **AltStore / SideStore** free Apple IDs and **LiveContainer**).
+          - \`SHA256SUMS.txt\` — SHA-256 checksums for verification.
+          EOF
+          )
+
+          PRERELEASE_FLAG=""
+          if [[ "${{ steps.meta.outputs.is_prerelease }}" == "true" ]]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" \
+              build/release-artifacts/AyuGram-iOS-*.ipa \
+              build/release-artifacts/SHA256SUMS.txt \
+              --clobber
+          else
+            gh release create "${TAG}" \
+              build/release-artifacts/AyuGram-iOS-*.ipa \
+              build/release-artifacts/SHA256SUMS.txt \
+              --title "${TITLE}" \
+              --notes "${NOTES}" \
+              ${PRERELEASE_FLAG}
+          fi
