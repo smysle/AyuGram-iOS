@@ -1,0 +1,472 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ayugram.one/schemas/settings-backup.v1.schema.json",
+  "title": "AyuGram Settings Diff-Backup Envelope (v1)",
+  "description": "Canonical cross-platform settings backup format for ayu_settings_backup.json. Verified against AyuGramDesktop ayu_settings.{h,cpp} and ayu_secrets.cpp.",
+  "x-ayu-spec-version": 1,
+  "x-ayu-source-commit": "45fc72f9089ee46377695ed1cd0e86f4a041231d",
+  "x-ayu-backup-filename": "ayu_settings_backup.json",
+  "x-ayu-max-import-bytes": 5242880,
+  "x-ayu-secret-blocklist": [
+    "llmApiKeys",
+    "deepLApiKey",
+    "deepLFreeApiKey",
+    "googleCloudTransKey",
+    "apiKey",
+    "apiKeys",
+    "passcodeHash",
+    "passcodeSalt",
+    "token",
+    "secret"
+  ],
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "settings"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1,
+      "minimum": 1,
+      "maximum": 1,
+      "description": "Envelope schema version. Importers MUST reject non-integers and any integer outside [1, 1]."
+    },
+    "settings": {
+      "$ref": "#/$defs/AyuSettingsDiff"
+    }
+  },
+  "$defs": {
+    "ContextMenuVisibility": {
+      "type": "integer",
+      "enum": [0, 1, 2],
+      "minimum": 0,
+      "maximum": 2,
+      "description": "0 = Hidden, 1 = Visible, 2 = VisibleWithModifier."
+    },
+    "PeerIdDisplay": {
+      "type": "integer",
+      "enum": [0, 1, 2],
+      "minimum": 0,
+      "maximum": 2,
+      "description": "0 = Hidden, 1 = TelegramApi (bare ID), 2 = BotApi (prefixed channel ID)."
+    },
+    "ChannelBottomButton": {
+      "type": "integer",
+      "enum": [0, 1, 2],
+      "minimum": 0,
+      "maximum": 2,
+      "description": "0 = Hidden, 1 = MuteUnmute, 2 = DiscussWithFallback."
+    },
+    "SendWithoutSoundOption": {
+      "description": "0 = Never, 1 = InGhostMode, 2 = Always. Legacy boolean values are accepted on import (false -> 0, true -> 2).",
+      "oneOf": [
+        {
+          "type": "integer",
+          "enum": [0, 1, 2],
+          "minimum": 0,
+          "maximum": 2
+        },
+        {
+          "type": "boolean"
+        }
+      ]
+    },
+    "TranslationProvider": {
+      "type": "string",
+      "enum": [
+        "telegram",
+        "google",
+        "yandex",
+        "native",
+        "deepl",
+        "llm"
+      ]
+    },
+    "DeepLMode": {
+      "type": "string",
+      "enum": [
+        "free",
+        "pro",
+        "deeplx"
+      ]
+    },
+    "DeepLFormality": {
+      "type": "string",
+      "enum": [
+        "default",
+        "more",
+        "less"
+      ]
+    },
+    "LlmApiFormat": {
+      "type": "string",
+      "enum": [
+        "openai_chat",
+        "openai_responses",
+        "anthropic",
+        "custom"
+      ]
+    },
+    "LinkPreviewRule": {
+      "type": "object",
+      "required": [
+        "match",
+        "replacement"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "match": {
+          "type": "string",
+          "minLength": 1
+        },
+        "replacement": {
+          "type": "string",
+          "minLength": 1
+        },
+        "isRegex": {
+          "type": "boolean",
+          "default": false
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "GhostModeAccountSettings": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "llmApiKeys": false,
+        "deepLApiKey": false,
+        "deepLFreeApiKey": false,
+        "googleCloudTransKey": false,
+        "apiKey": false,
+        "apiKeys": false,
+        "passcodeHash": false,
+        "passcodeSalt": false,
+        "token": false,
+        "secret": false,
+        "sendReadMessages": {
+          "type": "boolean",
+          "default": true
+        },
+        "sendReadStories": {
+          "type": "boolean",
+          "default": true
+        },
+        "sendOnlinePackets": {
+          "type": "boolean",
+          "default": true
+        },
+        "sendUploadProgress": {
+          "type": "boolean",
+          "default": true
+        },
+        "sendOfflinePacketAfterOnline": {
+          "type": "boolean",
+          "default": false
+        },
+        "markReadAfterAction": {
+          "type": "boolean",
+          "default": true
+        },
+        "useScheduledMessages": {
+          "type": "boolean",
+          "default": false
+        },
+        "sendWithoutSound": {
+          "$ref": "#/$defs/SendWithoutSoundOption",
+          "default": 0
+        },
+        "suggestGhostModeBeforeViewingStory": {
+          "type": "boolean",
+          "default": true
+        },
+        "sendReadMessagesLocked": {
+          "type": "boolean",
+          "default": false
+        },
+        "sendReadStoriesLocked": {
+          "type": "boolean",
+          "default": false
+        },
+        "sendOnlinePacketsLocked": {
+          "type": "boolean",
+          "default": false
+        },
+        "sendUploadProgressLocked": {
+          "type": "boolean",
+          "default": false
+        },
+        "sendOfflinePacketAfterOnlineLocked": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "MessageShotSettings": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "llmApiKeys": false,
+        "deepLApiKey": false,
+        "deepLFreeApiKey": false,
+        "googleCloudTransKey": false,
+        "apiKey": false,
+        "apiKeys": false,
+        "passcodeHash": false,
+        "passcodeSalt": false,
+        "token": false,
+        "secret": false,
+        "showBackground": {
+          "type": "boolean",
+          "default": true
+        },
+        "showDate": {
+          "type": "boolean",
+          "default": false
+        },
+        "showReactions": {
+          "type": "boolean",
+          "default": false
+        },
+        "showHeaderDecorations": {
+          "type": "boolean",
+          "default": true
+        },
+        "showColorfulReplies": {
+          "type": "boolean",
+          "default": true
+        },
+        "revealSpoilers": {
+          "type": "boolean",
+          "default": true
+        },
+        "embeddedThemeType": {
+          "type": "integer",
+          "minimum": -1,
+          "maximum": 3,
+          "default": -1
+        },
+        "embeddedThemeAccentColor": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "default": 0
+        },
+        "cloudThemeId": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
+        },
+        "cloudThemeAccessHash": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
+        },
+        "cloudThemeDocumentId": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
+        },
+        "cloudThemeTitle": {
+          "type": "string",
+          "default": ""
+        },
+        "cloudThemeAccountId": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
+        }
+      }
+    },
+    "AyuSettingsDiff": {
+      "type": "object",
+      "description": "Diff-only settings map. Contains only fields whose value differs from default. Unknown platform-specific keys are allowed and ignored on import. The 10 forbidden secret keys MUST NEVER appear anywhere inside this object or nested objects.",
+      "additionalProperties": true,
+      "properties": {
+        "llmApiKeys": false,
+        "deepLApiKey": false,
+        "deepLFreeApiKey": false,
+        "googleCloudTransKey": false,
+        "apiKey": false,
+        "apiKeys": false,
+        "passcodeHash": false,
+        "passcodeSalt": false,
+        "token": false,
+        "secret": false,
+
+        "ghostModeSettings": {
+          "type": "object",
+          "description": "Map of stringified unsigned bare user ID ('0' for global) to non-default GhostModeAccountSettings.",
+          "patternProperties": {
+            "^[0-9]+$": {
+              "$ref": "#/$defs/GhostModeAccountSettings"
+            }
+          },
+          "additionalProperties": false
+        },
+        "useGlobalGhostMode": { "type": "boolean", "default": true },
+
+        "saveDeletedMessages": { "type": "boolean", "default": true },
+        "saveMessagesHistory": { "type": "boolean", "default": true },
+        "saveForBots": { "type": "boolean", "default": false },
+        "shadowBanIds": {
+          "type": "array",
+          "items": { "type": "integer" },
+          "uniqueItems": true,
+          "default": [],
+          "description": "Signed 64-bit AyuGram dialogIds (+userId, -chatId, -channelId)."
+        },
+        "filtersEnabled": { "type": "boolean", "default": false },
+        "filtersEnabledInChats": { "type": "boolean", "default": false },
+        "hideFromBlocked": { "type": "boolean", "default": false },
+        "hideRepliesToBlocked": { "type": "boolean", "default": false },
+        "semiTransparentDeletedMessages": { "type": "boolean", "default": false },
+
+        "disableAds": { "type": "boolean", "default": true },
+        "disableStories": { "type": "boolean", "default": false },
+        "disableCustomBackgrounds": { "type": "boolean", "default": false },
+        "hidePremiumStatuses": { "type": "boolean", "default": false },
+        "showOnlyAddedEmojisAndStickers": { "type": "boolean", "default": false },
+        "collapseSimilarChannels": { "type": "boolean", "default": true },
+        "hideSimilarChannels": { "type": "boolean", "default": false },
+        "messageBubbleRadius": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16,
+          "default": 16
+        },
+        "disableOpenLinkWarning": { "type": "boolean", "default": false },
+        "wideMultiplier": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 4.0,
+          "default": 1.0
+        },
+        "spoofWebviewAsAndroid": { "type": "boolean", "default": false },
+        "increaseWebviewHeight": { "type": "boolean", "default": false },
+        "increaseWebviewWidth": { "type": "boolean", "default": false },
+        "materialSwitches": { "type": "boolean", "default": true },
+        "removeMessageTail": { "type": "boolean", "default": false },
+        "disableNotificationsDelay": { "type": "boolean", "default": false },
+        "localPremium": { "type": "boolean", "default": false },
+        "showChannelReactions": { "type": "boolean", "default": true },
+        "showGroupReactions": { "type": "boolean", "default": true },
+        "showPrivateChatReactions": { "type": "boolean", "default": true },
+        "appIcon": { "type": "string", "default": "default" },
+        "simpleQuotesAndReplies": { "type": "boolean", "default": false },
+        "hideFastShare": { "type": "boolean", "default": false },
+        "replaceBottomInfoWithIcons": { "type": "boolean", "default": true },
+        "deletedMark": { "type": "string", "default": "🧹" },
+        "editedMark": { "type": "string", "default": "edited" },
+        "unlimitedRecentStickers": { "type": "boolean", "default": false },
+
+        "showReactionsPanelInContextMenu": { "$ref": "#/$defs/ContextMenuVisibility", "default": 1 },
+        "showViewsPanelInContextMenu": { "$ref": "#/$defs/ContextMenuVisibility", "default": 1 },
+        "showHideMessageInContextMenu": { "$ref": "#/$defs/ContextMenuVisibility", "default": 0 },
+        "showUserMessagesInContextMenu": { "$ref": "#/$defs/ContextMenuVisibility", "default": 2 },
+        "showMessageDetailsInContextMenu": { "$ref": "#/$defs/ContextMenuVisibility", "default": 2 },
+        "showRepeatMessageInContextMenu": { "$ref": "#/$defs/ContextMenuVisibility", "default": 0 },
+        "showAddFilterInContextMenu": { "$ref": "#/$defs/ContextMenuVisibility", "default": 1 },
+        "showReminderInContextMenu": { "$ref": "#/$defs/ContextMenuVisibility", "default": 1 },
+        "showDeleteDownloadedInContextMenu": { "$ref": "#/$defs/ContextMenuVisibility", "default": 2 },
+
+        "showAttachButtonInMessageField": { "type": "boolean", "default": true },
+        "showCommandsButtonInMessageField": { "type": "boolean", "default": true },
+        "showEmojiButtonInMessageField": { "type": "boolean", "default": true },
+        "showMicrophoneButtonInMessageField": { "type": "boolean", "default": true },
+        "showAutoDeleteButtonInMessageField": { "type": "boolean", "default": true },
+        "showGiftButtonInMessageField": { "type": "boolean", "default": true },
+        "showAiEditorButtonInMessageField": { "type": "boolean", "default": true },
+        "showAttachPopup": { "type": "boolean", "default": true },
+        "showEmojiPopup": { "type": "boolean", "default": true },
+
+        "showMyProfileInDrawer": { "type": "boolean", "default": true },
+        "showBotsInDrawer": { "type": "boolean", "default": true },
+        "showNewGroupInDrawer": { "type": "boolean", "default": true },
+        "showNewChannelInDrawer": { "type": "boolean", "default": true },
+        "showContactsInDrawer": { "type": "boolean", "default": true },
+        "showCallsInDrawer": { "type": "boolean", "default": true },
+        "showSavedMessagesInDrawer": { "type": "boolean", "default": true },
+        "showLReadToggleInDrawer": { "type": "boolean", "default": false },
+        "showSReadToggleInDrawer": { "type": "boolean", "default": true },
+        "showNightModeToggleInDrawer": { "type": "boolean", "default": true },
+        "showGhostToggleInDrawer": { "type": "boolean", "default": true },
+        "showStreamerToggleInDrawer": { "type": "boolean", "default": false },
+        "showGhostToggleInTray": { "type": "boolean", "default": true },
+        "showStreamerToggleInTray": { "type": "boolean", "default": false },
+
+        "monoFont": { "type": "string", "default": "" },
+        "hideNotificationCounters": { "type": "boolean", "default": false },
+        "hideNotificationBadge": { "type": "boolean", "default": false },
+        "hideAllChatsFolder": { "type": "boolean", "default": false },
+        "channelBottomButton": { "$ref": "#/$defs/ChannelBottomButton", "default": 2 },
+        "quickAdminShortcuts": { "type": "boolean", "default": true },
+        "quickAdminOnAvatarRightClick": { "type": "boolean", "default": true },
+        "disableGreetingSticker": { "type": "boolean", "default": false },
+        "showPeerId": { "$ref": "#/$defs/PeerIdDisplay", "default": 2 },
+        "showMessageSeconds": { "type": "boolean", "default": false },
+        "showMessageShot": { "type": "boolean", "default": true },
+        "filterZalgo": { "type": "boolean", "default": false },
+        "stickerConfirmation": { "type": "boolean", "default": false },
+        "gifConfirmation": { "type": "boolean", "default": false },
+        "voiceConfirmation": { "type": "boolean", "default": false },
+        "roundConfirmation": { "type": "boolean", "default": false },
+
+        "translationProvider": { "$ref": "#/$defs/TranslationProvider", "default": "telegram" },
+        "adaptiveCoverColor": { "type": "boolean", "default": true },
+        "improveLinkPreviews": { "type": "boolean", "default": false },
+        "crashReporting": { "type": "boolean", "default": true },
+        "avatarCorners": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 23,
+          "default": 23,
+          "description": "Bounded to [0, kMaxAvatarCorners=23]."
+        },
+        "singleCornerRadius": { "type": "boolean", "default": false },
+        "streamerMode": { "type": "boolean", "default": false },
+        "keepOriginalAfterTranslation": { "type": "boolean", "default": false },
+
+        "deepLMode": { "$ref": "#/$defs/DeepLMode", "default": "free" },
+        "deepLFormality": { "$ref": "#/$defs/DeepLFormality", "default": "default" },
+        "deepLxCustomApi": { "type": "string", "default": "" },
+        "llmApiFormat": { "$ref": "#/$defs/LlmApiFormat", "default": "openai_chat" },
+        "llmApiUrl": { "type": "string", "default": "https://api.openai.com/v1" },
+        "llmModel": { "type": "string", "default": "gpt-4.1-mini" },
+        "llmSystemPrompt": { "type": "string", "default": "" },
+        "llmTemperature": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 2.0,
+          "default": 0.3
+        },
+        "llmUseContext": { "type": "boolean", "default": false },
+
+        "showForwardedOriginalDate": { "type": "boolean", "default": false },
+        "showPollVoteCountBeforeVote": { "type": "boolean", "default": false },
+        "blockDangerousAutoDownload": { "type": "boolean", "default": false },
+        "stripUrlTrackingParams": { "type": "boolean", "default": false },
+        "linkPreviewRules": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/LinkPreviewRule" },
+          "default": [
+            { "match": "twitter.com", "replacement": "fixupx.com", "isRegex": false, "enabled": true },
+            { "match": "x.com", "replacement": "fixupx.com", "isRegex": false, "enabled": true },
+            { "match": "tiktok.com", "replacement": "kktiktok.com", "isRegex": false, "enabled": true },
+            { "match": "reddit.com", "replacement": "vxreddit.com", "isRegex": false, "enabled": true },
+            { "match": "instagram.com", "replacement": "kkclip.com", "isRegex": false, "enabled": true },
+            { "match": "pixiv.net", "replacement": "phixiv.net", "isRegex": false, "enabled": true }
+          ]
+        },
+        "messageShotSettings": {
+          "$ref": "#/$defs/MessageShotSettings"
+        }
+      }
+    }
+  }
+}

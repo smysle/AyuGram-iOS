@@ -1,0 +1,1157 @@
+{
+  "specVersion": 1,
+  "sourceCommit": "45fc72f9089ee46377695ed1cd0e86f4a041231d",
+  "ghostModeActive": [
+    {
+      "id": "all_normal_defaults",
+      "description": "Default GhostModeAccountSettings flags (all sending enabled, offline-after-online disabled, nothing locked) -> Ghost Mode inactive.",
+      "input": {
+        "useGlobalGhostMode": true,
+        "accountUserId": "123456789",
+        "accounts": {
+          "0": {
+            "sendReadMessages": true,
+            "sendReadStories": true,
+            "sendOnlinePackets": true,
+            "sendUploadProgress": true,
+            "sendOfflinePacketAfterOnline": false,
+            "useScheduledMessages": false,
+            "sendWithoutSound": 0,
+            "sendReadMessagesLocked": false,
+            "sendReadStoriesLocked": false,
+            "sendOnlinePacketsLocked": false,
+            "sendUploadProgressLocked": false,
+            "sendOfflinePacketAfterOnlineLocked": false
+          }
+        }
+      },
+      "expected": {
+        "resolvedAccountKey": "0",
+        "isGhostModeActive": false,
+        "isUseScheduledMessages": false,
+        "shouldSendWithoutSound": false
+      }
+    },
+    {
+      "id": "full_ghost_active",
+      "description": "All 4 send flags false and sendOfflinePacketAfterOnline true -> Ghost Mode active; scheduled messages and InGhostMode silent send active.",
+      "input": {
+        "useGlobalGhostMode": true,
+        "accountUserId": "123456789",
+        "accounts": {
+          "0": {
+            "sendReadMessages": false,
+            "sendReadStories": false,
+            "sendOnlinePackets": false,
+            "sendUploadProgress": false,
+            "sendOfflinePacketAfterOnline": true,
+            "useScheduledMessages": true,
+            "sendWithoutSound": 1,
+            "sendReadMessagesLocked": false,
+            "sendReadStoriesLocked": false,
+            "sendOnlinePacketsLocked": false,
+            "sendUploadProgressLocked": false,
+            "sendOfflinePacketAfterOnlineLocked": false
+          }
+        }
+      },
+      "expected": {
+        "resolvedAccountKey": "0",
+        "isGhostModeActive": true,
+        "isUseScheduledMessages": true,
+        "shouldSendWithoutSound": true
+      }
+    },
+    {
+      "id": "single_unlocked_send_flag_breaks_ghost",
+      "description": "sendOnlinePackets=true while unlocked breaks Ghost Mode even when all other flags are in ghost state; InGhostMode sound and scheduled send become false.",
+      "input": {
+        "useGlobalGhostMode": true,
+        "accountUserId": "123456789",
+        "accounts": {
+          "0": {
+            "sendReadMessages": false,
+            "sendReadStories": false,
+            "sendOnlinePackets": true,
+            "sendUploadProgress": false,
+            "sendOfflinePacketAfterOnline": true,
+            "useScheduledMessages": true,
+            "sendWithoutSound": 1,
+            "sendReadMessagesLocked": false,
+            "sendReadStoriesLocked": false,
+            "sendOnlinePacketsLocked": false,
+            "sendUploadProgressLocked": false,
+            "sendOfflinePacketAfterOnlineLocked": false
+          }
+        }
+      },
+      "expected": {
+        "resolvedAccountKey": "0",
+        "isGhostModeActive": false,
+        "isUseScheduledMessages": false,
+        "shouldSendWithoutSound": false
+      }
+    },
+    {
+      "id": "offline_after_online_false_breaks_ghost",
+      "description": "All 4 send flags false but sendOfflinePacketAfterOnline=false (unlocked) -> Ghost Mode inactive.",
+      "input": {
+        "useGlobalGhostMode": true,
+        "accountUserId": "123456789",
+        "accounts": {
+          "0": {
+            "sendReadMessages": false,
+            "sendReadStories": false,
+            "sendOnlinePackets": false,
+            "sendUploadProgress": false,
+            "sendOfflinePacketAfterOnline": false,
+            "useScheduledMessages": true,
+            "sendWithoutSound": 1,
+            "sendReadMessagesLocked": false,
+            "sendReadStoriesLocked": false,
+            "sendOnlinePacketsLocked": false,
+            "sendUploadProgressLocked": false,
+            "sendOfflinePacketAfterOnlineLocked": false
+          }
+        }
+      },
+      "expected": {
+        "resolvedAccountKey": "0",
+        "isGhostModeActive": false,
+        "isUseScheduledMessages": false,
+        "shouldSendWithoutSound": false
+      }
+    },
+    {
+      "id": "locked_read_messages_true_still_active",
+      "description": "sendReadMessages=true is exempted by sendReadMessagesLocked=true; remaining 4 flags in ghost state -> Ghost Mode active.",
+      "input": {
+        "useGlobalGhostMode": true,
+        "accountUserId": "123456789",
+        "accounts": {
+          "0": {
+            "sendReadMessages": true,
+            "sendReadStories": false,
+            "sendOnlinePackets": false,
+            "sendUploadProgress": false,
+            "sendOfflinePacketAfterOnline": true,
+            "useScheduledMessages": false,
+            "sendWithoutSound": 0,
+            "sendReadMessagesLocked": true,
+            "sendReadStoriesLocked": false,
+            "sendOnlinePacketsLocked": false,
+            "sendUploadProgressLocked": false,
+            "sendOfflinePacketAfterOnlineLocked": false
+          }
+        }
+      },
+      "expected": {
+        "resolvedAccountKey": "0",
+        "isGhostModeActive": true,
+        "isUseScheduledMessages": false,
+        "shouldSendWithoutSound": false
+      }
+    },
+    {
+      "id": "locked_offline_false_still_active",
+      "description": "sendOfflinePacketAfterOnline=false is exempted by sendOfflinePacketAfterOnlineLocked=true; first 4 flags false -> Ghost Mode active.",
+      "input": {
+        "useGlobalGhostMode": true,
+        "accountUserId": "123456789",
+        "accounts": {
+          "0": {
+            "sendReadMessages": false,
+            "sendReadStories": false,
+            "sendOnlinePackets": false,
+            "sendUploadProgress": false,
+            "sendOfflinePacketAfterOnline": false,
+            "useScheduledMessages": true,
+            "sendWithoutSound": 1,
+            "sendReadMessagesLocked": false,
+            "sendReadStoriesLocked": false,
+            "sendOnlinePacketsLocked": false,
+            "sendUploadProgressLocked": false,
+            "sendOfflinePacketAfterOnlineLocked": true
+          }
+        }
+      },
+      "expected": {
+        "resolvedAccountKey": "0",
+        "isGhostModeActive": true,
+        "isUseScheduledMessages": true,
+        "shouldSendWithoutSound": true
+      }
+    },
+    {
+      "id": "all_five_locked_in_normal_state",
+      "description": "All 5 flags in normal state but all 5 locked -> predicate (locked || ghostCondition) evaluates true for all 5 terms.",
+      "input": {
+        "useGlobalGhostMode": true,
+        "accountUserId": "123456789",
+        "accounts": {
+          "0": {
+            "sendReadMessages": true,
+            "sendReadStories": true,
+            "sendOnlinePackets": true,
+            "sendUploadProgress": true,
+            "sendOfflinePacketAfterOnline": false,
+            "useScheduledMessages": false,
+            "sendWithoutSound": 1,
+            "sendReadMessagesLocked": true,
+            "sendReadStoriesLocked": true,
+            "sendOnlinePacketsLocked": true,
+            "sendUploadProgressLocked": true,
+            "sendOfflinePacketAfterOnlineLocked": true
+          }
+        }
+      },
+      "expected": {
+        "resolvedAccountKey": "0",
+        "isGhostModeActive": true,
+        "isUseScheduledMessages": false,
+        "shouldSendWithoutSound": true
+      }
+    },
+    {
+      "id": "global_mode_overrides_per_account",
+      "description": "useGlobalGhostMode=true resolves key '0' (active) even when account '123456789' has normal settings.",
+      "input": {
+        "useGlobalGhostMode": true,
+        "accountUserId": "123456789",
+        "accounts": {
+          "0": {
+            "sendReadMessages": false,
+            "sendReadStories": false,
+            "sendOnlinePackets": false,
+            "sendUploadProgress": false,
+            "sendOfflinePacketAfterOnline": true,
+            "useScheduledMessages": false,
+            "sendWithoutSound": 1,
+            "sendReadMessagesLocked": false,
+            "sendReadStoriesLocked": false,
+            "sendOnlinePacketsLocked": false,
+            "sendUploadProgressLocked": false,
+            "sendOfflinePacketAfterOnlineLocked": false
+          },
+          "123456789": {
+            "sendReadMessages": true,
+            "sendReadStories": true,
+            "sendOnlinePackets": true,
+            "sendUploadProgress": true,
+            "sendOfflinePacketAfterOnline": false,
+            "useScheduledMessages": false,
+            "sendWithoutSound": 0,
+            "sendReadMessagesLocked": false,
+            "sendReadStoriesLocked": false,
+            "sendOnlinePacketsLocked": false,
+            "sendUploadProgressLocked": false,
+            "sendOfflinePacketAfterOnlineLocked": false
+          }
+        }
+      },
+      "expected": {
+        "resolvedAccountKey": "0",
+        "isGhostModeActive": true,
+        "isUseScheduledMessages": false,
+        "shouldSendWithoutSound": true
+      }
+    },
+    {
+      "id": "per_account_mode_isolates_account",
+      "description": "useGlobalGhostMode=false resolves key '123456789' (normal) instead of global key '0' (active).",
+      "input": {
+        "useGlobalGhostMode": false,
+        "accountUserId": "123456789",
+        "accounts": {
+          "0": {
+            "sendReadMessages": false,
+            "sendReadStories": false,
+            "sendOnlinePackets": false,
+            "sendUploadProgress": false,
+            "sendOfflinePacketAfterOnline": true,
+            "useScheduledMessages": true,
+            "sendWithoutSound": 1,
+            "sendReadMessagesLocked": false,
+            "sendReadStoriesLocked": false,
+            "sendOnlinePacketsLocked": false,
+            "sendUploadProgressLocked": false,
+            "sendOfflinePacketAfterOnlineLocked": false
+          },
+          "123456789": {
+            "sendReadMessages": true,
+            "sendReadStories": true,
+            "sendOnlinePackets": true,
+            "sendUploadProgress": true,
+            "sendOfflinePacketAfterOnline": false,
+            "useScheduledMessages": true,
+            "sendWithoutSound": 1,
+            "sendReadMessagesLocked": false,
+            "sendReadStoriesLocked": false,
+            "sendOnlinePacketsLocked": false,
+            "sendUploadProgressLocked": false,
+            "sendOfflinePacketAfterOnlineLocked": false
+          }
+        }
+      },
+      "expected": {
+        "resolvedAccountKey": "123456789",
+        "isGhostModeActive": false,
+        "isUseScheduledMessages": false,
+        "shouldSendWithoutSound": false
+      }
+    },
+    {
+      "id": "per_account_missing_entry_uses_defaults",
+      "description": "useGlobalGhostMode=false with unconfigured account '987654321' falls back to default GhostModeAccountSettings (inactive).",
+      "input": {
+        "useGlobalGhostMode": false,
+        "accountUserId": "987654321",
+        "accounts": {
+          "0": {
+            "sendReadMessages": false,
+            "sendReadStories": false,
+            "sendOnlinePackets": false,
+            "sendUploadProgress": false,
+            "sendOfflinePacketAfterOnline": true,
+            "useScheduledMessages": true,
+            "sendWithoutSound": 1,
+            "sendReadMessagesLocked": false,
+            "sendReadStoriesLocked": false,
+            "sendOnlinePacketsLocked": false,
+            "sendUploadProgressLocked": false,
+            "sendOfflinePacketAfterOnlineLocked": false
+          }
+        }
+      },
+      "expected": {
+        "resolvedAccountKey": "987654321",
+        "isGhostModeActive": false,
+        "isUseScheduledMessages": false,
+        "shouldSendWithoutSound": false
+      }
+    },
+    {
+      "id": "send_without_sound_always_outside_ghost",
+      "description": "sendWithoutSound=2 (Always) returns shouldSendWithoutSound=true even when Ghost Mode is inactive.",
+      "input": {
+        "useGlobalGhostMode": false,
+        "accountUserId": "555000111",
+        "accounts": {
+          "555000111": {
+            "sendReadMessages": true,
+            "sendReadStories": true,
+            "sendOnlinePackets": true,
+            "sendUploadProgress": true,
+            "sendOfflinePacketAfterOnline": false,
+            "useScheduledMessages": true,
+            "sendWithoutSound": 2,
+            "sendReadMessagesLocked": false,
+            "sendReadStoriesLocked": false,
+            "sendOnlinePacketsLocked": false,
+            "sendUploadProgressLocked": false,
+            "sendOfflinePacketAfterOnlineLocked": false
+          }
+        }
+      },
+      "expected": {
+        "resolvedAccountKey": "555000111",
+        "isGhostModeActive": false,
+        "isUseScheduledMessages": false,
+        "shouldSendWithoutSound": true
+      }
+    }
+  ],
+  "settingsDiffBackup": {
+    "forbiddenSecretKeys": [
+      "llmApiKeys",
+      "deepLApiKey",
+      "deepLFreeApiKey",
+      "googleCloudTransKey",
+      "apiKey",
+      "apiKeys",
+      "passcodeHash",
+      "passcodeSalt",
+      "token",
+      "secret"
+    ],
+    "secretStrippingCases": [
+      {
+        "id": "strip_all_10_forbidden_keys_top_level_and_nested",
+        "description": "All 10 forbidden secret keys MUST be recursively stripped at top-level and nested object depths while preserving non-secret keys.",
+        "input": {
+          "translationProvider": "llm",
+          "llmModel": "gpt-4.1",
+          "llmApiKeys": "sk-top-1,sk-top-2",
+          "deepLApiKey": "deepl-pro-secret",
+          "deepLFreeApiKey": "deepl-free-secret",
+          "googleCloudTransKey": "gct-secret",
+          "apiKey": "generic-api-key",
+          "apiKeys": "k1,k2",
+          "passcodeHash": "deadbeefhash",
+          "passcodeSalt": "cafebabesalt",
+          "token": "bearer-token-123",
+          "secret": "top-secret",
+          "nested": {
+            "keep": true,
+            "llmApiKeys": "sk-nested",
+            "deepLApiKey": "deepl-nested",
+            "deepLFreeApiKey": "deepl-free-nested",
+            "googleCloudTransKey": "gct-nested",
+            "apiKey": "nested-key",
+            "apiKeys": ["a", "b"],
+            "passcodeHash": "nested-hash",
+            "passcodeSalt": "nested-salt",
+            "token": "nested-token",
+            "secret": "nested-secret",
+            "deep": {
+              "label": "preserved",
+              "token": "deep-token",
+              "secret": "deep-secret"
+            }
+          }
+        },
+        "expected": {
+          "translationProvider": "llm",
+          "llmModel": "gpt-4.1",
+          "nested": {
+            "keep": true,
+            "deep": {
+              "label": "preserved"
+            }
+          }
+        }
+      }
+    ],
+    "diffExportCases": [
+      {
+        "id": "all_defaults_produces_empty_settings",
+        "description": "When all settings equal defaults, diff export produces schemaVersion=1 with an empty settings object.",
+        "overrides": {},
+        "expectedEnvelope": {
+          "schemaVersion": 1,
+          "settings": {}
+        }
+      },
+      {
+        "id": "changed_scalars_and_per_account_ghost_diff",
+        "description": "Only non-default top-level keys and non-default ghostModeSettings accounts are emitted; default ghost account '0' is omitted.",
+        "overrides": {
+          "stripUrlTrackingParams": true,
+          "llmTemperature": 0.7,
+          "showPeerId": 1,
+          "messageBubbleRadius": 8,
+          "avatarCorners": 12,
+          "ghostModeSettings": {
+            "0": {
+              "sendReadMessages": true,
+              "sendReadStories": true,
+              "sendOnlinePackets": true,
+              "sendUploadProgress": true,
+              "sendOfflinePacketAfterOnline": false,
+              "markReadAfterAction": true,
+              "useScheduledMessages": false,
+              "sendWithoutSound": 0,
+              "suggestGhostModeBeforeViewingStory": true,
+              "sendReadMessagesLocked": false,
+              "sendReadStoriesLocked": false,
+              "sendOnlinePacketsLocked": false,
+              "sendUploadProgressLocked": false,
+              "sendOfflinePacketAfterOnlineLocked": false
+            },
+            "123456789": {
+              "sendReadMessages": false,
+              "sendReadStories": true,
+              "sendOnlinePackets": true,
+              "sendUploadProgress": true,
+              "sendOfflinePacketAfterOnline": false,
+              "markReadAfterAction": true,
+              "useScheduledMessages": false,
+              "sendWithoutSound": 1,
+              "suggestGhostModeBeforeViewingStory": true,
+              "sendReadMessagesLocked": false,
+              "sendReadStoriesLocked": false,
+              "sendOnlinePacketsLocked": false,
+              "sendUploadProgressLocked": false,
+              "sendOfflinePacketAfterOnlineLocked": false
+            }
+          }
+        },
+        "expectedEnvelope": {
+          "schemaVersion": 1,
+          "settings": {
+            "stripUrlTrackingParams": true,
+            "llmTemperature": 0.7,
+            "showPeerId": 1,
+            "messageBubbleRadius": 8,
+            "avatarCorners": 12,
+            "ghostModeSettings": {
+              "123456789": {
+                "sendReadMessages": false,
+                "sendReadStories": true,
+                "sendOnlinePackets": true,
+                "sendUploadProgress": true,
+                "sendOfflinePacketAfterOnline": false,
+                "markReadAfterAction": true,
+                "useScheduledMessages": false,
+                "sendWithoutSound": 1,
+                "suggestGhostModeBeforeViewingStory": true,
+                "sendReadMessagesLocked": false,
+                "sendReadStoriesLocked": false,
+                "sendOnlinePacketsLocked": false,
+                "sendUploadProgressLocked": false,
+                "sendOfflinePacketAfterOnlineLocked": false
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": "export_strips_injected_forbidden_secret_keys",
+        "description": "Even if any of the 10 forbidden keys exist in a settings payload prior to export, export MUST strip all 10 recursively.",
+        "overrides": {
+          "translationProvider": "deepl",
+          "deepLMode": "pro",
+          "llmApiKeys": "sk-leak",
+          "deepLApiKey": "deepl-leak",
+          "deepLFreeApiKey": "deepl-free-leak",
+          "googleCloudTransKey": "gct-leak",
+          "apiKey": "k-leak",
+          "apiKeys": "ks-leak",
+          "passcodeHash": "hash-leak",
+          "passcodeSalt": "salt-leak",
+          "token": "tok-leak",
+          "secret": "sec-leak"
+        },
+        "expectedEnvelope": {
+          "schemaVersion": 1,
+          "settings": {
+            "translationProvider": "deepl",
+            "deepLMode": "pro"
+          }
+        }
+      }
+    ],
+    "importCases": [
+      {
+        "id": "import_valid_diff_and_unknown_platform_keys",
+        "description": "Valid v1 envelope imports known keys on top of defaults and silently tolerates unknown Android/iOS/future keys.",
+        "inputJson": "{\"schemaVersion\":1,\"settings\":{\"filtersEnabled\":true,\"stripUrlTrackingParams\":true,\"translationProvider\":\"llm\",\"llmApiFormat\":\"anthropic\",\"llmTemperature\":0.5,\"showPeerId\":1,\"messageBubbleRadius\":10,\"avatarCorners\":15,\"androidMonetDynamicColor\":true,\"iosLiquidGlassTabBar\":true,\"futurePlatformOption\":{\"enabled\":true}}}",
+        "expectValid": true,
+        "expectedApplied": {
+          "filtersEnabled": true,
+          "stripUrlTrackingParams": true,
+          "translationProvider": "llm",
+          "llmApiFormat": "anthropic",
+          "llmTemperature": 0.5,
+          "showPeerId": 1,
+          "messageBubbleRadius": 10,
+          "avatarCorners": 15,
+          "saveDeletedMessages": true
+        }
+      },
+      {
+        "id": "import_strips_all_10_forbidden_keys_recursively",
+        "description": "Importing a backup tainted with all 10 forbidden secret keys (top-level and nested) MUST succeed while stripping every forbidden key before deserialization.",
+        "inputJson": "{\"schemaVersion\":1,\"settings\":{\"filtersEnabled\":true,\"translationProvider\":\"deepl\",\"llmApiKeys\":\"sk-1\",\"deepLApiKey\":\"dl-1\",\"deepLFreeApiKey\":\"dlf-1\",\"googleCloudTransKey\":\"gc-1\",\"apiKey\":\"ak-1\",\"apiKeys\":\"aks-1\",\"passcodeHash\":\"ph-1\",\"passcodeSalt\":\"ps-1\",\"token\":\"tk-1\",\"secret\":\"sc-1\",\"ghostModeSettings\":{\"0\":{\"sendReadMessages\":false,\"token\":\"nested-tok\",\"secret\":\"nested-sec\"}}}}",
+        "expectValid": true,
+        "expectedApplied": {
+          "filtersEnabled": true,
+          "translationProvider": "deepl"
+        },
+        "expectedGhost": {
+          "0": {
+            "sendReadMessages": false
+          }
+        }
+      },
+      {
+        "id": "import_legacy_boolean_sendWithoutSound",
+        "description": "Legacy boolean sendWithoutSound decodes true -> 2 (Always) and false -> 0 (Never).",
+        "inputJson": "{\"schemaVersion\":1,\"settings\":{\"ghostModeSettings\":{\"0\":{\"sendWithoutSound\":true},\"42\":{\"sendWithoutSound\":false}}}}",
+        "expectValid": true,
+        "expectedApplied": {},
+        "expectedGhost": {
+          "0": {
+            "sendWithoutSound": 2
+          },
+          "42": {
+            "sendWithoutSound": 0
+          }
+        }
+      },
+      {
+        "id": "import_out_of_bounds_values_reset_to_defaults",
+        "description": "Out-of-bounds scalar values (messageBubbleRadius, avatarCorners, llmTemperature, wideMultiplier) reset to Desktop defaults via validateValues().",
+        "inputJson": "{\"schemaVersion\":1,\"settings\":{\"messageBubbleRadius\":99,\"avatarCorners\":30,\"llmTemperature\":5.0,\"wideMultiplier\":10.0}}",
+        "expectValid": true,
+        "expectedApplied": {
+          "messageBubbleRadius": 16,
+          "avatarCorners": 23,
+          "llmTemperature": 0.3,
+          "wideMultiplier": 1.0
+        }
+      },
+      {
+        "id": "import_reject_schemaVersion_too_high",
+        "description": "Unsupported future schemaVersion=2 MUST be rejected.",
+        "inputJson": "{\"schemaVersion\":2,\"settings\":{\"filtersEnabled\":true}}",
+        "expectValid": false
+      },
+      {
+        "id": "import_reject_schemaVersion_zero",
+        "description": "schemaVersion=0 MUST be rejected.",
+        "inputJson": "{\"schemaVersion\":0,\"settings\":{}}",
+        "expectValid": false
+      },
+      {
+        "id": "import_reject_schemaVersion_negative",
+        "description": "Negative schemaVersion=-1 MUST be rejected.",
+        "inputJson": "{\"schemaVersion\":-1,\"settings\":{}}",
+        "expectValid": false
+      },
+      {
+        "id": "import_reject_schemaVersion_string",
+        "description": "Non-integer string schemaVersion='1' MUST be rejected.",
+        "inputJson": "{\"schemaVersion\":\"1\",\"settings\":{}}",
+        "expectValid": false
+      },
+      {
+        "id": "import_reject_schemaVersion_boolean",
+        "description": "Boolean schemaVersion=true MUST be rejected.",
+        "inputJson": "{\"schemaVersion\":true,\"settings\":{}}",
+        "expectValid": false
+      },
+      {
+        "id": "import_reject_settings_not_object",
+        "description": "Envelope whose settings field is not a JSON object MUST be rejected.",
+        "inputJson": "{\"schemaVersion\":1,\"settings\":[]}",
+        "expectValid": false
+      },
+      {
+        "id": "import_reject_root_not_object",
+        "description": "Non-object JSON root MUST be rejected.",
+        "inputJson": "[1,2,3]",
+        "expectValid": false
+      },
+      {
+        "id": "import_reject_malformed_json",
+        "description": "Syntactically invalid JSON MUST be rejected.",
+        "inputJson": "{not valid json",
+        "expectValid": false
+      }
+    ]
+  },
+  "urlHygiene": {
+    "stripTrackingParams": [
+      {
+        "id": "strip_utm_and_fbclid_keep_business_params",
+        "description": "Strip utm_* and fbclid while keeping unrelated query parameters in original order.",
+        "input": "https://example.com/article?id=42&utm_source=twitter&utm_medium=social&fbclid=IwAR123&page=2",
+        "expected": "https://example.com/article?id=42&page=2"
+      },
+      {
+        "id": "strip_all_params_removes_query_delimiter",
+        "description": "When every query param is removed, the '?' delimiter is also removed.",
+        "input": "https://youtu.be/dQw4w9WgXcQ?si=abc123XYZ",
+        "expected": "https://youtu.be/dQw4w9WgXcQ"
+      },
+      {
+        "id": "strip_all_prefixes_and_case_insensitive_keys_keep_fragment",
+        "description": "All 9 tracking prefixes and exact keys match case-insensitively while preserving kept params and URL fragment.",
+        "input": "https://shop.example.org/item?UTM_Campaign=spring&mc_cid=123&_hsenc=abc&hsa_acc=1&mtm_kwd=x&pk_vid=9&oly_anon_id=z&vero_id=v&icid_foo=1&gclid=g1&ref_src=twsrc&keep=ok#section1",
+        "expected": "https://shop.example.org/item?keep=ok#section1"
+      },
+      {
+        "id": "strip_x_com_host_scoped_s_and_t_token",
+        "description": "On x.com, strip 's' and strip 't' when value matches share token characters [letter/digit/_/-].",
+        "input": "https://x.com/telegram/status/1234567890?s=20&t=AbCdEf1234_-xyz&lang=en",
+        "expected": "https://x.com/telegram/status/1234567890?lang=en"
+      },
+      {
+        "id": "strip_twitter_subdomain_s_keep_non_token_t",
+        "description": "On mobile.twitter.com, strip 's' but preserve 't' when decoded value contains spaces (not a share token).",
+        "input": "https://mobile.twitter.com/telegram/status/1234567890?s=46&t=hello%20world",
+        "expected": "https://mobile.twitter.com/telegram/status/1234567890?t=hello%20world"
+      },
+      {
+        "id": "non_twitter_host_preserves_s_and_t",
+        "description": "On youtube.com, 't' and 's' are NOT stripped, while global 'si' IS stripped.",
+        "input": "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s&s=1&si=trackme",
+        "expected": "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s&s=1"
+      },
+      {
+        "id": "strip_bilibili_host_scoped_ts_and_bbid",
+        "description": "On www.bilibili.com, strip host-scoped ts/bbid and global spm_id_from/vd_source/share_source while keeping p=2.",
+        "input": "https://www.bilibili.com/video/BV1xx411c7mD?p=2&ts=1710000000&bbid=XY123&spm_id_from=333.999&vd_source=deadbeef&share_source=copy_web",
+        "expected": "https://www.bilibili.com/video/BV1xx411c7mD?p=2"
+      },
+      {
+        "id": "strip_b23_tv_host_scoped_ts_and_bbid",
+        "description": "On b23.tv, strip ts, bbid, and share_medium.",
+        "input": "https://b23.tv/abc1234?ts=1710000000&bbid=XY123&share_medium=android",
+        "expected": "https://b23.tv/abc1234"
+      },
+      {
+        "id": "non_bilibili_host_preserves_ts_and_bbid",
+        "description": "On non-bilibili hosts, ts and bbid are preserved while gclid is stripped.",
+        "input": "https://example.com/log?ts=1710000000&bbid=99&gclid=dropme",
+        "expected": "https://example.com/log?ts=1710000000&bbid=99"
+      },
+      {
+        "id": "bypass_oauth_redirect_uri_marker",
+        "description": "URLs containing redirect_uri MUST NOT be modified.",
+        "input": "https://accounts.example.com/v1/start?redirect_uri=https%3A%2F%2Fapp.example.com&utm_source=mail&si=123",
+        "expected": "https://accounts.example.com/v1/start?redirect_uri=https%3A%2F%2Fapp.example.com&utm_source=mail&si=123"
+      },
+      {
+        "id": "bypass_autologin_token_marker",
+        "description": "URLs containing autologin_token MUST NOT be modified.",
+        "input": "https://example.com/go?autologin_token=secret123&utm_source=tg",
+        "expected": "https://example.com/go?autologin_token=secret123&utm_source=tg"
+      },
+      {
+        "id": "bypass_auth_path_segment_stem",
+        "description": "Path segment 'login.php' has stem 'login' in kAuthTokens -> MUST NOT be modified.",
+        "input": "https://example.com/user/login.php?next=%2Fhome&utm_source=tg",
+        "expected": "https://example.com/user/login.php?next=%2Fhome&utm_source=tg"
+      },
+      {
+        "id": "bypass_auth_path_hyphen_subtoken",
+        "description": "Path segment 'my-sso-portal' contains '-' subtoken 'sso' in kAuthTokens -> MUST NOT be modified.",
+        "input": "https://example.com/v2/my-sso-portal/start?utm_medium=email",
+        "expected": "https://example.com/v2/my-sso-portal/start?utm_medium=email"
+      },
+      {
+        "id": "bypass_auth_first_subdomain",
+        "description": "First DNS label 'auth' matches kAuthTokens -> MUST NOT be modified.",
+        "input": "https://auth.example.com/continue?utm_source=tg&fbclid=123",
+        "expected": "https://auth.example.com/continue?utm_source=tg&fbclid=123"
+      },
+      {
+        "id": "bypass_signed_url_aws_s3",
+        "description": "Presigned AWS S3 URL with X-Amz-Signature MUST NOT be modified.",
+        "input": "https://bucket.s3.amazonaws.com/file.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=abcdef0123456789&utm_source=share",
+        "expected": "https://bucket.s3.amazonaws.com/file.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=abcdef0123456789&utm_source=share"
+      },
+      {
+        "id": "bypass_signed_url_sig_after_tracking_param",
+        "description": "Presence of 'sig' anywhere in query aborts stripping for the entire URL even when utm_source precedes it.",
+        "input": "https://cdn.example.com/download?file=a.zip&utm_source=tg&sig=deadbeef",
+        "expected": "https://cdn.example.com/download?file=a.zip&utm_source=tg&sig=deadbeef"
+      },
+      {
+        "id": "bypass_non_http_scheme",
+        "description": "Non-HTTP(S) schemes such as tg:// MUST NOT be modified.",
+        "input": "tg://resolve?domain=ayugram&utm_source=test",
+        "expected": "tg://resolve?domain=ayugram&utm_source=test"
+      },
+      {
+        "id": "preserve_percent_encoding_of_kept_params",
+        "description": "Surviving parameters keep their raw percent-encoded representation verbatim.",
+        "input": "https://example.com/search?q=hello%20world&utm_source=tg&lang=en",
+        "expected": "https://example.com/search?q=hello%20world&lang=en"
+      },
+      {
+        "id": "no_tracking_params_returns_unchanged",
+        "description": "URL without any tracking params is returned unchanged.",
+        "input": "https://example.com/path?a=1&b=2",
+        "expected": "https://example.com/path?a=1&b=2"
+      }
+    ],
+    "rewriteLinkPreviewUrl": [
+      {
+        "id": "default_twitter_apex",
+        "description": "Default rule rewrites twitter.com to fixupx.com while keeping path and query.",
+        "useDefaultRules": true,
+        "rules": [],
+        "input": "https://twitter.com/telegram/status/12345?s=20",
+        "expected": "https://fixupx.com/telegram/status/12345?s=20"
+      },
+      {
+        "id": "default_x_www_subdomain_stripped",
+        "description": "Common subdomain 'www.' on x.com matches rule x.com and rewrites directly to fixupx.com.",
+        "useDefaultRules": true,
+        "rules": [],
+        "input": "https://www.x.com/telegram/status/12345",
+        "expected": "https://fixupx.com/telegram/status/12345"
+      },
+      {
+        "id": "default_twitter_mobile_subdomain_stripped",
+        "description": "Common subdomain 'mobile.' on twitter.com matches rule twitter.com and rewrites to fixupx.com.",
+        "useDefaultRules": true,
+        "rules": [],
+        "input": "https://mobile.twitter.com/telegram/status/12345",
+        "expected": "https://fixupx.com/telegram/status/12345"
+      },
+      {
+        "id": "default_reddit_m_subdomain_stripped",
+        "description": "Common subdomain 'm.' on reddit.com matches rule reddit.com and rewrites to vxreddit.com.",
+        "useDefaultRules": true,
+        "rules": [],
+        "input": "https://m.reddit.com/r/telegram/comments/abc/title/",
+        "expected": "https://vxreddit.com/r/telegram/comments/abc/title/"
+      },
+      {
+        "id": "default_reddit_non_common_subdomain_untouched",
+        "description": "Non-common subdomain 'old.reddit.com' does not match default host rule 'reddit.com'.",
+        "useDefaultRules": true,
+        "rules": [],
+        "input": "https://old.reddit.com/r/telegram",
+        "expected": "https://old.reddit.com/r/telegram"
+      },
+      {
+        "id": "default_tiktok_www_stripped",
+        "description": "Common subdomain 'www.' on tiktok.com is checked before TikTok subdomain preservation -> kktiktok.com.",
+        "useDefaultRules": true,
+        "rules": [],
+        "input": "https://www.tiktok.com/@user/video/12345",
+        "expected": "https://kktiktok.com/@user/video/12345"
+      },
+      {
+        "id": "default_tiktok_vm_subdomain_preserved",
+        "description": "Non-common subdomain 'vm.tiktok.com' preserves 'vm.' -> vm.kktiktok.com.",
+        "useDefaultRules": true,
+        "rules": [],
+        "input": "https://vm.tiktok.com/ZM123456/",
+        "expected": "https://vm.kktiktok.com/ZM123456/"
+      },
+      {
+        "id": "default_tiktok_vt_subdomain_preserved",
+        "description": "Non-common subdomain 'vt.tiktok.com' preserves 'vt.' -> vt.kktiktok.com.",
+        "useDefaultRules": true,
+        "rules": [],
+        "input": "https://vt.tiktok.com/ZS987654/",
+        "expected": "https://vt.kktiktok.com/ZS987654/"
+      },
+      {
+        "id": "default_instagram_www_stripped",
+        "description": "Default rule rewrites www.instagram.com to kkclip.com.",
+        "useDefaultRules": true,
+        "rules": [],
+        "input": "https://www.instagram.com/reel/CxYz123/",
+        "expected": "https://kkclip.com/reel/CxYz123/"
+      },
+      {
+        "id": "default_pixiv_apex",
+        "description": "Default rule rewrites pixiv.net to phixiv.net.",
+        "useDefaultRules": true,
+        "rules": [],
+        "input": "https://pixiv.net/en/artworks/12345678",
+        "expected": "https://phixiv.net/en/artworks/12345678"
+      },
+      {
+        "id": "disabled_rule_skipped",
+        "description": "Disabled rules (enabled=false) are ignored.",
+        "useDefaultRules": false,
+        "rules": [
+          {
+            "match": "x.com",
+            "replacement": "fixupx.com",
+            "isRegex": false,
+            "enabled": false
+          }
+        ],
+        "input": "https://x.com/telegram/status/1",
+        "expected": "https://x.com/telegram/status/1"
+      },
+      {
+        "id": "rule_with_www_prefix_matches_exact_only",
+        "description": "A rule whose match already starts with 'www.' does NOT accept additional 'm.'/'mobile.'/'www.' prefixes.",
+        "useDefaultRules": false,
+        "rules": [
+          {
+            "match": "www.example.com",
+            "replacement": "alt.example.com",
+            "isRegex": false,
+            "enabled": true
+          }
+        ],
+        "input": "https://m.www.example.com/page",
+        "expected": "https://m.www.example.com/page"
+      },
+      {
+        "id": "custom_host_only_regex_rule",
+        "description": "Regex rule without literal URL delimiters (://, /, ?, #) operates on normalized host only.",
+        "useDefaultRules": false,
+        "rules": [
+          {
+            "match": "^(old|np)\\.reddit\\.com$",
+            "replacement": "vxreddit.com",
+            "isRegex": true,
+            "enabled": true
+          }
+        ],
+        "input": "https://old.reddit.com/r/cpp",
+        "expected": "https://vxreddit.com/r/cpp"
+      },
+      {
+        "id": "custom_full_url_regex_rule_with_capture",
+        "description": "Regex rule containing URL delimiters operates on the full URL with $1 capture replacement.",
+        "useDefaultRules": false,
+        "rules": [
+          {
+            "match": "^https://example\\.com/watch/([0-9]+)$",
+            "replacement": "https://preview.example.com/embed/$1",
+            "isRegex": true,
+            "enabled": true
+          }
+        ],
+        "input": "https://example.com/watch/9876",
+        "expected": "https://preview.example.com/embed/9876"
+      },
+      {
+        "id": "reject_regex_replacement_javascript_scheme",
+        "description": "Regex rule attempting to rewrite to javascript: MUST be rejected and return input unchanged.",
+        "useDefaultRules": false,
+        "rules": [
+          {
+            "match": "^https://example\\.com/.*$",
+            "replacement": "javascript:alert(1)",
+            "isRegex": true,
+            "enabled": true
+          }
+        ],
+        "input": "https://example.com/test",
+        "expected": "https://example.com/test"
+      },
+      {
+        "id": "reject_regex_replacement_file_scheme",
+        "description": "Regex rule attempting to rewrite to file:// MUST be rejected and return input unchanged.",
+        "useDefaultRules": false,
+        "rules": [
+          {
+            "match": "^https://example\\.com/.*$",
+            "replacement": "file:///etc/passwd",
+            "isRegex": true,
+            "enabled": true
+          }
+        ],
+        "input": "https://example.com/test",
+        "expected": "https://example.com/test"
+      },
+      {
+        "id": "reject_regex_replacement_data_scheme",
+        "description": "Regex rule attempting to rewrite to data: MUST be rejected and return input unchanged.",
+        "useDefaultRules": false,
+        "rules": [
+          {
+            "match": "^https://example\\.com/.*$",
+            "replacement": "data:text/html,<h1>x</h1>",
+            "isRegex": true,
+            "enabled": true
+          }
+        ],
+        "input": "https://example.com/test",
+        "expected": "https://example.com/test"
+      },
+      {
+        "id": "non_http_input_url_untouched",
+        "description": "Non-HTTP(S) input URLs are never rewritten.",
+        "useDefaultRules": true,
+        "rules": [],
+        "input": "javascript:alert(1)",
+        "expected": "javascript:alert(1)"
+      }
+    ],
+    "unsafeExternalUrl": [
+      {
+        "id": "https_safe",
+        "url": "https://example.com/path",
+        "expectedUnsafe": false
+      },
+      {
+        "id": "http_safe",
+        "url": "http://example.com",
+        "expectedUnsafe": false
+      },
+      {
+        "id": "tg_safe",
+        "url": "tg://resolve?domain=ayugram",
+        "expectedUnsafe": false
+      },
+      {
+        "id": "mailto_safe",
+        "url": "mailto:user@example.com",
+        "expectedUnsafe": false
+      },
+      {
+        "id": "javascript_unsafe",
+        "url": "javascript:alert(1)",
+        "expectedUnsafe": true
+      },
+      {
+        "id": "javascript_mixed_case_unsafe",
+        "url": "JaVaScRiPt:void(0)",
+        "expectedUnsafe": true
+      },
+      {
+        "id": "file_unsafe",
+        "url": "file:///etc/passwd",
+        "expectedUnsafe": true
+      },
+      {
+        "id": "smb_unsafe",
+        "url": "smb://server/share/doc.pdf",
+        "expectedUnsafe": true
+      },
+      {
+        "id": "vbscript_unsafe",
+        "url": "vbscript:msgbox(1)",
+        "expectedUnsafe": true
+      },
+      {
+        "id": "ms_prefix_unsafe",
+        "url": "ms-msdt:/id PCWDiagnostic",
+        "expectedUnsafe": true
+      },
+      {
+        "id": "single_char_scheme_unsafe",
+        "url": "c:/Windows/System32/cmd.exe",
+        "expectedUnsafe": true
+      },
+      {
+        "id": "empty_scheme_unsafe",
+        "url": "/etc/passwd",
+        "expectedUnsafe": true
+      }
+    ],
+    "editorWireFormat": [
+      {
+        "id": "valid_mixed_rules_and_comments",
+        "description": "Parses active host rule, disabled host rule, ignores comment without '=', and parses regex rule.",
+        "input": "twitter.com=fixupx.com\n#x.com=fixupx.com\n# plain comment line\nregex:^old\\.reddit\\.com$=vxreddit.com",
+        "expectValid": true,
+        "expectedErrorLine": 0,
+        "expectedRules": [
+          {
+            "match": "twitter.com",
+            "replacement": "fixupx.com",
+            "isRegex": false,
+            "enabled": true
+          },
+          {
+            "match": "x.com",
+            "replacement": "fixupx.com",
+            "isRegex": false,
+            "enabled": false
+          },
+          {
+            "match": "^old\\.reddit\\.com$",
+            "replacement": "vxreddit.com",
+            "isRegex": true,
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "id": "reject_unsafe_javascript_regex_line",
+        "description": "Active regex line with javascript: replacement fails parsing with 1-based errorLine=2.",
+        "input": "twitter.com=fixupx.com\nregex:^https://a\\.com/.*$=javascript:alert(1)",
+        "expectValid": false,
+        "expectedErrorLine": 2,
+        "expectedRules": []
+      },
+      {
+        "id": "reject_unsafe_file_regex_line",
+        "description": "Active regex line with file: replacement fails parsing with 1-based errorLine=1.",
+        "input": "regex:^https://a\\.com/.*$=file:///etc/passwd",
+        "expectValid": false,
+        "expectedErrorLine": 1,
+        "expectedRules": []
+      }
+    ]
+  },
+  "filtersBackupV2": {
+    "roundTripCases": [
+      {
+        "id": "full_v2_global_dialog_exclusions_peers",
+        "description": "Canonical v2 backup with global filter (dialogId=null), channel filter (negative dialogId), user reversed disabled filter (positive dialogId), global exclusion, and peers map.",
+        "payload": {
+          "version": 2,
+          "filters": [
+            {
+              "id": "123e4567-e89b-12d3-a456-426614174000",
+              "text": "crypto|airdrop",
+              "enabled": true,
+              "reversed": false,
+              "caseInsensitive": true,
+              "dialogId": null
+            },
+            {
+              "id": "550e8400-e29b-41d4-a716-446655440000",
+              "text": "^#ad\\b",
+              "enabled": true,
+              "reversed": false,
+              "caseInsensitive": false,
+              "dialogId": -1987654321
+            },
+            {
+              "id": "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
+              "text": "important",
+              "enabled": false,
+              "reversed": true,
+              "caseInsensitive": true,
+              "dialogId": 123456789
+            }
+          ],
+          "exclusions": [
+            {
+              "dialogId": -1987654321,
+              "filterId": "123e4567-e89b-12d3-a456-426614174000"
+            }
+          ],
+          "removeFiltersById": null,
+          "removeExclusions": null,
+          "peers": {
+            "-1987654321": "sample_channel",
+            "123456789": "alice_user"
+          }
+        },
+        "expectedUuidHexByFilterIndex": [
+          "123e4567e89b12d3a456426614174000",
+          "550e8400e29b41d4a716446655440000",
+          "6ba7b8109dad11d180b400c04fd430c8"
+        ]
+      },
+      {
+        "id": "empty_v2_backup",
+        "description": "Valid minimal v2 backup with empty filters, exclusions, and peers.",
+        "payload": {
+          "version": 2,
+          "filters": [],
+          "exclusions": [],
+          "removeFiltersById": null,
+          "removeExclusions": null,
+          "peers": {}
+        },
+        "expectedUuidHexByFilterIndex": []
+      }
+    ],
+    "validationCases": [
+      {
+        "id": "reject_version_gt_2",
+        "description": "Backup version 3 exceeds BACKUP_VERSION=2 and MUST be rejected.",
+        "inputJson": "{\"version\":3,\"filters\":[],\"exclusions\":[],\"removeFiltersById\":null,\"removeExclusions\":null,\"peers\":{}}",
+        "expectAccepted": false,
+        "expectedFilterCount": 0
+      },
+      {
+        "id": "skip_malformed_uuid_filter",
+        "description": "Filter with non-16-byte UUID ('not-a-uuid') fails ParseFilterId and is skipped on import (0 filters imported).",
+        "inputJson": "{\"version\":2,\"filters\":[{\"id\":\"not-a-uuid\",\"text\":\"spam\",\"enabled\":true,\"reversed\":false,\"caseInsensitive\":true,\"dialogId\":null}],\"exclusions\":[],\"removeFiltersById\":null,\"removeExclusions\":null,\"peers\":{}}",
+        "expectAccepted": true,
+        "expectedFilterCount": 0
+      },
+      {
+        "id": "uppercase_uuid_normalizes_to_lowercase_on_export",
+        "description": "Uppercase hex UUID parses to the same 16 bytes and canonical v2 export emits lowercase hyphenated UUID.",
+        "inputJson": "{\"version\":2,\"filters\":[{\"id\":\"123E4567-E89B-12D3-A456-426614174000\",\"text\":\"promo\",\"enabled\":true,\"reversed\":false,\"caseInsensitive\":true,\"dialogId\":null}],\"exclusions\":[],\"removeFiltersById\":null,\"removeExclusions\":null,\"peers\":{}}",
+        "expectAccepted": true,
+        "expectedFilterCount": 1,
+        "expectedCanonicalIds": [
+          "123e4567-e89b-12d3-a456-426614174000"
+        ]
+      }
+    ]
+  }
+}

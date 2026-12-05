@@ -1,0 +1,219 @@
+{
+  "specVersion": 1,
+  "sourceCommit": "45fc72f9089ee46377695ed1cd0e86f4a041231d",
+  "sourceFiles": [
+    "Telegram/SourceFiles/ayu/features/url_hygiene/url_hygiene.cpp",
+    "Telegram/SourceFiles/ayu/ayu_url_handlers.cpp",
+    "Telegram/SourceFiles/ayu/ayu_settings.cpp"
+  ],
+  "allowedSchemes": [
+    "http",
+    "https"
+  ],
+  "limits": {
+    "maxHostLength": 253,
+    "maxDnsLabelLength": 63,
+    "maxRegexCacheEntries": 64,
+    "maxRewrittenUrlLength": 8192,
+    "regexTimeLimitSteps": 2000,
+    "regexStackLimitBytes": 262144
+  },
+  "trackingParams": {
+    "exact": [
+      "dclid",
+      "fbclid",
+      "from_spmid",
+      "gbraid",
+      "gclid",
+      "icid",
+      "igsh",
+      "igshid",
+      "li_fat_id",
+      "msclkid",
+      "ref_src",
+      "ref_url",
+      "share_medium",
+      "share_plat",
+      "share_session_id",
+      "share_source",
+      "share_tag",
+      "share_times",
+      "si",
+      "spm_id_from",
+      "ttclid",
+      "twclid",
+      "vd_source",
+      "wbraid",
+      "yclid"
+    ],
+    "prefixes": [
+      "utm_",
+      "mc_",
+      "_hs",
+      "hsa_",
+      "mtm_",
+      "pk_",
+      "oly_",
+      "vero_",
+      "icid_"
+    ],
+    "hostScoped": {
+      "bilibili": {
+        "hosts": [
+          "bilibili.com",
+          "b23.tv"
+        ],
+        "matchSubdomains": true,
+        "exactParams": [
+          "ts",
+          "bbid"
+        ],
+        "conditionalParams": []
+      },
+      "twitter": {
+        "hosts": [
+          "x.com",
+          "twitter.com"
+        ],
+        "matchSubdomains": true,
+        "exactParams": [
+          "s"
+        ],
+        "conditionalParams": [
+          {
+            "key": "t",
+            "rule": "stripIfShareTokenValue",
+            "nonEmpty": true,
+            "allowedCharacters": "Unicode letter or number, '_', or '-'",
+            "unicodePattern": "^[\\p{L}\\p{N}_-]+$"
+          }
+        ]
+      }
+    }
+  },
+  "authBypass": {
+    "urlSubstringsCaseInsensitive": [
+      "autologin_token",
+      "oauth",
+      "redirect_uri",
+      "code_challenge",
+      "samlrequest",
+      "samlresponse"
+    ],
+    "pathAndFirstSubdomainTokens": [
+      "auth",
+      "authorize",
+      "callback",
+      "login",
+      "oauth",
+      "oauth2",
+      "oidc",
+      "openid",
+      "saml",
+      "saml2",
+      "sign-in",
+      "sign_in",
+      "signin",
+      "sso"
+    ],
+    "signedQueryParams": [
+      "hmac",
+      "sig",
+      "signature",
+      "x-amz-signature",
+      "x-cos-signature",
+      "x-goog-signature",
+      "x-oss-signature"
+    ]
+  },
+  "unsafeSchemes": {
+    "externalMinSchemeLength": 2,
+    "externalBlockedSchemePrefixes": [
+      "ms-"
+    ],
+    "externalBlockedSchemes": [
+      "file",
+      "smb",
+      "nfs",
+      "afp",
+      "cifs",
+      "dav",
+      "davs",
+      "webdav",
+      "search",
+      "search-ms",
+      "shell",
+      "javascript",
+      "vbscript",
+      "jar",
+      "jnlp",
+      "jnlps",
+      "mk",
+      "its",
+      "mhtml",
+      "hcp",
+      "res"
+    ],
+    "regexReplacementUnsafePrefixes": [
+      "javascript:",
+      "vbscript:",
+      "data:",
+      "file:"
+    ]
+  },
+  "linkPreviewRewrite": {
+    "commonSubdomainsStripped": [
+      "www.",
+      "mobile.",
+      "m."
+    ],
+    "preserveSubdomainRuleHosts": [
+      "tiktok.com"
+    ],
+    "hostOnlyRegexExcludedDelimiters": [
+      "://",
+      "/",
+      "?",
+      "#"
+    ],
+    "editorWireFormat": "[#][regex:]<match>=<replacement>"
+  },
+  "defaultLinkPreviewRules": [
+    {
+      "match": "twitter.com",
+      "replacement": "fixupx.com",
+      "isRegex": false,
+      "enabled": true
+    },
+    {
+      "match": "x.com",
+      "replacement": "fixupx.com",
+      "isRegex": false,
+      "enabled": true
+    },
+    {
+      "match": "tiktok.com",
+      "replacement": "kktiktok.com",
+      "isRegex": false,
+      "enabled": true
+    },
+    {
+      "match": "reddit.com",
+      "replacement": "vxreddit.com",
+      "isRegex": false,
+      "enabled": true
+    },
+    {
+      "match": "instagram.com",
+      "replacement": "kkclip.com",
+      "isRegex": false,
+      "enabled": true
+    },
+    {
+      "match": "pixiv.net",
+      "replacement": "phixiv.net",
+      "isRegex": false,
+      "enabled": true
+    }
+  ]
+}

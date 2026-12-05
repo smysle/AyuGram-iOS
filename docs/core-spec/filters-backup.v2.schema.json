@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ayugram.one/schemas/filters-backup.v2.schema.json",
+  "title": "AyuGram Regex Filters Backup (v2)",
+  "description": "Canonical cross-platform v2 JSON backup format for regex filters, global exclusions, and peer resolution hints. Verified against AyuGramDesktop filters_utils.cpp and entities.h.",
+  "x-ayu-spec-version": 2,
+  "x-ayu-source-commit": "45fc72f9089ee46377695ed1cd0e86f4a041231d",
+  "x-ayu-max-supported-version": 2,
+  "x-ayu-regex-limits": {
+    "timeLimitSteps": 2000,
+    "stackLimitBytes": 262144,
+    "alwaysMultiline": true
+  },
+  "type": "object",
+  "required": [
+    "version",
+    "filters",
+    "exclusions",
+    "peers"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 2,
+      "minimum": 1,
+      "maximum": 2,
+      "description": "Backup schema version. Canonical export emits 2; importers MUST reject version > 2."
+    },
+    "filters": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/RegexFilter"
+      }
+    },
+    "exclusions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/FilterExclusion"
+      }
+    },
+    "removeFiltersById": {
+      "description": "Optional list of filter UUIDs to delete (along with their exclusions). Export writes null.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UuidString"
+          }
+        }
+      ]
+    },
+    "removeExclusions": {
+      "description": "Optional list of global exclusions to remove. Export writes null.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FilterExclusion"
+          }
+        }
+      ]
+    },
+    "peers": {
+      "type": "object",
+      "description": "Map of stringified signed 64-bit AyuGram dialogId to username or invite-link peer resolution hint.",
+      "patternProperties": {
+        "^-?[1-9][0-9]*$": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "$defs": {
+    "UuidString": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "description": "16-byte UUID serialized as hyphenated 36-char hex string. Canonical export emits lowercase."
+    },
+    "RegexFilter": {
+      "type": "object",
+      "required": [
+        "id",
+        "text",
+        "enabled",
+        "reversed",
+        "caseInsensitive",
+        "dialogId"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/UuidString"
+        },
+        "text": {
+          "type": "string",
+          "description": "ICU-compatible regular expression pattern."
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "reversed": {
+          "type": "boolean",
+          "description": "When true, matches messages that do NOT match the regex."
+        },
+        "caseInsensitive": {
+          "type": "boolean"
+        },
+        "dialogId": {
+          "description": "null for global/shared filters; signed 64-bit AyuGram dialogId (+userId, -chatId, -channelId) for per-dialog filters.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer"
+            }
+          ]
+        }
+      }
+    },
+    "FilterExclusion": {
+      "type": "object",
+      "required": [
+        "dialogId",
+        "filterId"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "dialogId": {
+          "type": "integer",
+          "description": "Signed 64-bit AyuGram dialogId exempted from the global filter."
+        },
+        "filterId": {
+          "$ref": "#/$defs/UuidString"
+        }
+      }
+    }
+  }
+}
