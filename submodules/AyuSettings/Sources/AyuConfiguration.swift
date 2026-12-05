@@ -129,6 +129,12 @@ public struct AyuGhostModeAccountSettings: Codable, Equatable, Hashable, Sendabl
             self.sendWithoutSound = 0
         }
     }
+
+    /// Convenience alias for `markReadAfterAction` (does not affect Codable serialization).
+    public var markReadAfterSend: Bool {
+        get { self.markReadAfterAction }
+        set { self.markReadAfterAction = newValue }
+    }
 }
 
 public struct AyuMessageShotSettings: Codable, Equatable, Hashable, Sendable {
@@ -247,6 +253,11 @@ public struct AyuConfiguration: Codable, Equatable, Sendable {
     public var saveDeletedMessages: Bool
     public var saveMessagesHistory: Bool
     public var saveForBots: Bool
+    public var saveMediaInPrivateChats: Bool
+    public var saveMediaInPublicGroups: Bool
+    public var saveMediaInPrivateGroups: Bool
+    public var saveMediaInPublicChannels: Bool
+    public var saveMediaInPrivateChannels: Bool
     public var shadowBanIds: [Int64]
     public var filtersEnabled: Bool
     public var filtersEnabledInChats: Bool
@@ -371,6 +382,11 @@ public struct AyuConfiguration: Codable, Equatable, Sendable {
         self.saveDeletedMessages = true
         self.saveMessagesHistory = true
         self.saveForBots = false
+        self.saveMediaInPrivateChats = true
+        self.saveMediaInPublicGroups = false
+        self.saveMediaInPrivateGroups = true
+        self.saveMediaInPublicChannels = false
+        self.saveMediaInPrivateChannels = true
         self.shadowBanIds = []
         self.filtersEnabled = false
         self.filtersEnabledInChats = false
@@ -493,6 +509,11 @@ public struct AyuConfiguration: Codable, Equatable, Sendable {
         self.saveDeletedMessages = try container.decodeIfPresent(Bool.self, forKey: .saveDeletedMessages) ?? self.saveDeletedMessages
         self.saveMessagesHistory = try container.decodeIfPresent(Bool.self, forKey: .saveMessagesHistory) ?? self.saveMessagesHistory
         self.saveForBots = try container.decodeIfPresent(Bool.self, forKey: .saveForBots) ?? self.saveForBots
+        self.saveMediaInPrivateChats = try container.decodeIfPresent(Bool.self, forKey: .saveMediaInPrivateChats) ?? self.saveMediaInPrivateChats
+        self.saveMediaInPublicGroups = try container.decodeIfPresent(Bool.self, forKey: .saveMediaInPublicGroups) ?? self.saveMediaInPublicGroups
+        self.saveMediaInPrivateGroups = try container.decodeIfPresent(Bool.self, forKey: .saveMediaInPrivateGroups) ?? self.saveMediaInPrivateGroups
+        self.saveMediaInPublicChannels = try container.decodeIfPresent(Bool.self, forKey: .saveMediaInPublicChannels) ?? self.saveMediaInPublicChannels
+        self.saveMediaInPrivateChannels = try container.decodeIfPresent(Bool.self, forKey: .saveMediaInPrivateChannels) ?? self.saveMediaInPrivateChannels
         self.shadowBanIds = try container.decodeIfPresent([Int64].self, forKey: .shadowBanIds) ?? self.shadowBanIds
         self.filtersEnabled = try container.decodeIfPresent(Bool.self, forKey: .filtersEnabled) ?? self.filtersEnabled
         self.filtersEnabledInChats = try container.decodeIfPresent(Bool.self, forKey: .filtersEnabledInChats) ?? self.filtersEnabledInChats
@@ -704,6 +725,34 @@ public struct AyuSettingsStorage: Sendable {
             return appSupport.appendingPathComponent("ayugram", isDirectory: true)
         }
         return fileManager.temporaryDirectory.appendingPathComponent("ayugram", isDirectory: true)
+    }
+
+    public static func historyDatabaseURL(
+        bundleIdentifier: String = Bundle.main.bundleIdentifier ?? "one.ayugram.ios",
+        fileManager: FileManager = .default
+    ) -> URL {
+        return Self.resolveAyuDirectory(bundleIdentifier: bundleIdentifier, fileManager: fileManager)
+            .appendingPathComponent("history.sqlite", isDirectory: false)
+    }
+
+    public static func mediaArchiveDirectoryURL(
+        bundleIdentifier: String = Bundle.main.bundleIdentifier ?? "one.ayugram.ios",
+        fileManager: FileManager = .default
+    ) -> URL {
+        return Self.resolveAyuDirectory(bundleIdentifier: bundleIdentifier, fileManager: fileManager)
+            .appendingPathComponent("media", isDirectory: true)
+    }
+
+    public var ayuDirectoryURL: URL {
+        return self.settingsFileURL.deletingLastPathComponent()
+    }
+
+    public var historyDatabaseURL: URL {
+        return self.ayuDirectoryURL.appendingPathComponent("history.sqlite", isDirectory: false)
+    }
+
+    public var mediaArchiveDirectoryURL: URL {
+        return self.ayuDirectoryURL.appendingPathComponent("media", isDirectory: true)
     }
 
     public init(

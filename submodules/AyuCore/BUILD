@@ -34,5 +34,6 @@ swift_test(
     deps = [
         ":AyuCore",
         "//submodules/AyuSettings:AyuSettings",
+        "//submodules/sqlcipher:sqlcipher",
     ],
 )

@@ -31,6 +31,7 @@ let package = Package(
             dependencies: [
                 "AyuCore",
                 "AyuSettings",
+                "sqlcipher",
             ],
             path: "Tests"
         ),
