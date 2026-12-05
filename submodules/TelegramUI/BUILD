@@ -626,6 +626,9 @@ swift_library(
         "//submodules/WalletContext",
         "//submodules/PasscodeCore",
         "//submodules/MTProtoRustEngine:MTProtoRustEngine",
+        "//submodules/AyuSettings:AyuSettings",
+        "//submodules/AyuCore:AyuCore",
+        "//submodules/AyuUI:AyuUI",
     ],
     visibility = [
         "//visibility:public",

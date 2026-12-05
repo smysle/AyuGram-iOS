@@ -41,6 +41,9 @@ import AdsInfoScreen
 import AdsReportScreen
 import WalletContext
 import WalletSendScreen
+import AyuSettings
+import AyuCore
+import AyuUI
  
 private struct MessageContextMenuData {
     let starStatus: Bool?
@@ -2097,6 +2100,190 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: context, chatLocation: .peer(EnginePeer(peer)), subject: .message(id: .id(messages[0].id), highlight: ChatControllerSubject.MessageHighlight(quote: nil), timecode: nil, setupReply: false), useExisting: true))
                 })
             })))
+        }
+
+        do {
+            let ayuConfig = AyuSettingsManager.shared.currentConfiguration
+            let ayuUserId = context.account.peerId.id._internalGetInt64Value()
+            let ayuPeerId = message.id.peerId
+            let ayuDialog: AyuDialogId
+            switch ayuPeerId.namespace {
+            case Namespaces.Peer.CloudUser:
+                ayuDialog = .user(ayuPeerId.id._internalGetInt64Value())
+            case Namespaces.Peer.CloudGroup:
+                ayuDialog = .basicGroup(ayuPeerId.id._internalGetInt64Value())
+            case Namespaces.Peer.CloudChannel:
+                ayuDialog = .channel(ayuPeerId.id._internalGetInt64Value())
+            default:
+                ayuDialog = .user(ayuPeerId.id._internalGetInt64Value())
+            }
+            let ayuDialogId = ayuDialog.dialogId
+            let ayuMessageId = Int64(message.id.id)
+
+            var ayuEditDate: Int64?
+            for attribute in message.attributes {
+                if let editedAttribute = attribute as? EditedMessageAttribute {
+                    ayuEditDate = Int64(editedAttribute.date)
+                    break
+                }
+            }
+
+            let isCloudMessage = message.id.namespace == Namespaces.Message.Cloud
+            let hasAyuEditHistory = isCloudMessage && AyuHistoryManager.shared.isMessageEdited(
+                userId: ayuUserId,
+                dialogId: ayuDialogId,
+                messageId: ayuMessageId
+            )
+
+            if hasAyuEditHistory {
+                let currentText = message.text
+                let currentEditDate = ayuEditDate
+                actions.append(.action(ContextMenuActionItem(text: "Edit History", icon: { theme in
+                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Time"), color: theme.actionSheet.primaryTextColor)
+                }, action: { c, _ in
+                    c?.dismiss(completion: {
+                        let controller = makeAyuEditHistoryController(
+                            context: context,
+                            userId: ayuUserId,
+                            dialogId: ayuDialogId,
+                            messageId: ayuMessageId,
+                            currentText: currentText,
+                            currentEditDate: currentEditDate
+                        )
+                        controllerInteraction.navigationController()?.pushViewController(controller)
+                    })
+                })))
+            }
+
+            if ayuConfig.showMessageDetailsInContextMenu != 0 {
+                let strings = chatPresentationInterfaceState.strings
+                let nameDisplayOrder = chatPresentationInterfaceState.nameDisplayOrder
+                let chatEnginePeer = (message.peers[message.id.peerId] ?? chatPresentationInterfaceState.renderedPeer?.peer).map(EnginePeer.init)
+                let peerTitle = chatEnginePeer?.displayTitle(strings: strings, displayOrder: nameDisplayOrder) ?? ""
+                let fromId = message.author?.id.id._internalGetInt64Value()
+                let fromName = message.author.map { EnginePeer($0).displayTitle(strings: strings, displayOrder: nameDisplayOrder) }
+                let isBotAuthor = (message.author as? TelegramUser)?.botInfo != nil
+                let isScheduled = message.id.namespace == Namespaces.Message.ScheduledCloud || message.id.namespace == Namespaces.Message.ScheduledLocal
+                let isDeletedSnapshot = (message.stableId & 0xF000_0000) == 0xE000_0000 && isCloudMessage
+                let editRevisionCount: Int
+                if hasAyuEditHistory {
+                    editRevisionCount = (try? AyuHistoryManager.shared.fetchEditedMessages(
+                        userId: ayuUserId,
+                        dialogId: ayuDialogId,
+                        messageId: ayuMessageId
+                    ).count) ?? 0
+                } else {
+                    editRevisionCount = 0
+                }
+
+                var forwardAuthorName: String?
+                var forwardDate: Int64?
+                if let forwardInfo = message.forwardInfo {
+                    if let forwardAuthor = forwardInfo.author {
+                        forwardAuthorName = EnginePeer(forwardAuthor).displayTitle(strings: strings, displayOrder: nameDisplayOrder)
+                    } else if let authorSignature = forwardInfo.authorSignature, !authorSignature.isEmpty {
+                        forwardAuthorName = authorSignature
+                    } else if let forwardSource = forwardInfo.source {
+                        forwardAuthorName = EnginePeer(forwardSource).displayTitle(strings: strings, displayOrder: nameDisplayOrder)
+                    }
+                    forwardDate = Int64(forwardInfo.date)
+                }
+
+                var mediaFileName: String?
+                var mediaMimeType: String?
+                var mediaSizeBytes: Int64?
+                var mediaDimensions: String?
+                var mediaDurationSeconds: Double?
+                var datacenterId: Int?
+
+                for media in message.media {
+                    if let file = media as? TelegramMediaFile {
+                        mediaFileName = file.fileName
+                        mediaMimeType = file.mimeType
+                        mediaSizeBytes = file.size
+                        for attribute in file.attributes {
+                            switch attribute {
+                            case let .ImageSize(size):
+                                mediaDimensions = "\(size.width)x\(size.height)"
+                            case let .Video(duration, size, _, _, _, _):
+                                mediaDimensions = "\(size.width)x\(size.height)"
+                                mediaDurationSeconds = duration
+                            case let .Audio(_, duration, _, _, _):
+                                mediaDurationSeconds = Double(duration)
+                            default:
+                                break
+                            }
+                        }
+                        if let resource = file.resource as? CloudDocumentMediaResource {
+                            datacenterId = resource.datacenterId
+                        } else if let resource = file.resource as? CloudFileMediaResource {
+                            datacenterId = resource.datacenterId
+                        } else if let resource = file.resource as? CloudDocumentSizeMediaResource {
+                            datacenterId = resource.datacenterId
+                        } else if let resource = file.resource as? SecretFileMediaResource {
+                            datacenterId = resource.datacenterId
+                        }
+                        break
+                    } else if let image = media as? TelegramMediaImage {
+                        mediaMimeType = "image/jpeg"
+                        if let largest = image.representations.max(by: { Int64($0.dimensions.width) * Int64($0.dimensions.height) < Int64($1.dimensions.width) * Int64($1.dimensions.height) }) {
+                            mediaDimensions = "\(largest.dimensions.width)x\(largest.dimensions.height)"
+                            if let resource = largest.resource as? CloudPhotoSizeMediaResource {
+                                mediaSizeBytes = resource.size
+                                datacenterId = resource.datacenterId
+                            } else if let resource = largest.resource as? CloudFileMediaResource {
+                                mediaSizeBytes = resource.size
+                                datacenterId = resource.datacenterId
+                            }
+                        }
+                        break
+                    }
+                }
+
+                if datacenterId == nil, let profileResource = (message.author ?? message.peers[message.id.peerId])?.smallProfileImage?.resource {
+                    if let resource = profileResource as? CloudPeerPhotoSizeMediaResource {
+                        datacenterId = resource.datacenterId
+                    } else if let resource = profileResource as? CloudFileMediaResource {
+                        datacenterId = resource.datacenterId
+                    }
+                }
+
+                let detailsPayload = AyuMessageDetailsPayload(
+                    messageId: ayuMessageId,
+                    dialogId: ayuDialogId,
+                    peerTitle: peerTitle,
+                    peerBareId: ayuDialog.bareId,
+                    peerBotApiId: ayuDialog.botApiId,
+                    fromId: fromId,
+                    fromName: fromName,
+                    isBotAuthor: isBotAuthor,
+                    date: Int64(message.timestamp),
+                    editDate: ayuEditDate,
+                    isScheduled: isScheduled,
+                    isDeletedSnapshot: isDeletedSnapshot,
+                    editRevisionCount: editRevisionCount,
+                    forwardAuthorName: forwardAuthorName,
+                    forwardDate: forwardDate,
+                    mediaFileName: mediaFileName,
+                    mediaMimeType: mediaMimeType,
+                    mediaSizeBytes: mediaSizeBytes,
+                    mediaDimensions: mediaDimensions,
+                    mediaDurationSeconds: mediaDurationSeconds,
+                    datacenterId: datacenterId
+                )
+
+                actions.append(.action(ContextMenuActionItem(text: "Message Details", icon: { theme in
+                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Info"), color: theme.actionSheet.primaryTextColor)
+                }, action: { c, _ in
+                    c?.dismiss(completion: {
+                        let controller = makeAyuMessageDetailsController(
+                            context: context,
+                            payload: detailsPayload
+                        )
+                        controllerInteraction.navigationController()?.pushViewController(controller)
+                    })
+                })))
+            }
         }
 
         if !isReplyThreadHead, (!data.messageActions.options.intersection([.deleteLocally, .deleteGlobally]).isEmpty || clearCacheAsDelete) {

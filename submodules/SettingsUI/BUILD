@@ -151,6 +151,9 @@ swift_library(
         "//submodules/Utils/DeviceModel",
         "//submodules/PasscodeCore",
         "//submodules/WalletContext",
+        "//submodules/AyuSettings:AyuSettings",
+        "//submodules/AyuCore:AyuCore",
+        "//submodules/AyuUI:AyuUI",
     ],
     visibility = [
         "//visibility:public",

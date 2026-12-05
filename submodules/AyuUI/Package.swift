@@ -26,5 +26,14 @@ let package = Package(
             ],
             path: "Sources"
         ),
+        .testTarget(
+            name: "AyuUITests",
+            dependencies: [
+                "AyuUI",
+                "AyuSettings",
+                "AyuCore",
+            ],
+            path: "Tests"
+        ),
     ]
 )

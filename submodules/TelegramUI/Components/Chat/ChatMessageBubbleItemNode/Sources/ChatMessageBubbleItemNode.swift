@@ -58,6 +58,7 @@ import ChatMessageInstantVideoBubbleContentNode
 import ChatMessageCommentFooterContentNode
 import ChatMessageActionBubbleContentNode
 import ChatMessageContactBubbleContentNode
+import AyuSettings
 import ChatMessageEventLogPreviousDescriptionContentNode
 import ChatMessageEventLogPreviousLinkContentNode
 import ChatMessageEventLogPreviousMessageContentNode
@@ -4463,6 +4464,10 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         let themeUpdated = strongSelf.appliedItem?.presentationData.theme.theme !== item.presentationData.theme.theme
         let previousContextFrame = strongSelf.mainContainerNode.frame
         strongSelf.mainContainerNode.frame = CGRect(origin: CGPoint(x: 0.0, y: strongSelf.trailingItemSpaceOffset), size: layout.contentSize)
+        let ayuTargetAlpha: CGFloat = (AyuSettingsManager.shared.currentConfiguration.semiTransparentDeletedMessages && item.content.firstMessageAttributes.isAyuDeleted) ? 0.55 : 1.0
+        if strongSelf.mainContainerNode.alpha != ayuTargetAlpha {
+            strongSelf.mainContainerNode.alpha = ayuTargetAlpha
+        }
         strongSelf.mainContextSourceNode.frame = CGRect(origin: CGPoint(), size: layout.contentSize)
         strongSelf.mainContextSourceNode.contentNode.frame = CGRect(origin: CGPoint(), size: layout.contentSize)
         strongSelf.contentContainersWrapperNode.frame = CGRect(origin: CGPoint(), size: layout.contentSize)

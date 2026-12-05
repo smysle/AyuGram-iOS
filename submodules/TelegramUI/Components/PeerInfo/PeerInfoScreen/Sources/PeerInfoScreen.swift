@@ -78,6 +78,7 @@ import AvatarNode
 import ComponentFlow
 import EmojiStatusComponent
 import ChatTitleView
+import AyuSettings
 import ForumCreateTopicScreen
 import NotificationExceptionsScreen
 import ChatTimerScreen
@@ -202,6 +203,7 @@ enum PeerInfoSettingsSection {
     case stars
     case ton
     case wallet
+    case ayuGram
 }
 
 enum PeerInfoReportType {
@@ -283,6 +285,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     var customStatusData: (PeerInfoStatusData?, PeerInfoStatusData?, CGFloat?)
     let customStatusPromise = Promise<(PeerInfoStatusData?, PeerInfoStatusData?, CGFloat?)>((nil, nil, nil))
     var customStatusDisposable: Disposable?
+    private var ayuSettingsObserver: NSObjectProtocol?
 
     var refreshMessageTagStatsDisposable: Disposable?
     
@@ -2634,6 +2637,21 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             }
         })
 
+        if self.isSettings {
+            self.ayuSettingsObserver = NotificationCenter.default.addObserver(
+                forName: AyuSettingsManager.didChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                guard let strongSelf = self else {
+                    return
+                }
+                if let (layout, navigationHeight) = strongSelf.validLayout {
+                    strongSelf.containerLayoutUpdated(layout: layout, navigationHeight: navigationHeight, transition: .immediate)
+                }
+            }
+        }
+
         self.refreshMessageTagStatsDisposable = context.engine.messages.refreshMessageTagStats(peerId: peerId, threadId: chatLocation.threadId, tags: [.video, .photo, .gif, .music, .voiceOrInstantVideo, .webPage, .file, .polls]).startStrict()
         
         if peerId.namespace == Namespaces.Peer.CloudChannel {
@@ -2783,6 +2801,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         self.tipsPeerDisposable.dispose()
         self.shareStatusDisposable?.dispose()
         self.customStatusDisposable?.dispose()
+        if let ayuSettingsObserver = self.ayuSettingsObserver {
+            NotificationCenter.default.removeObserver(ayuSettingsObserver)
+        }
         self.refreshMessageTagStatsDisposable?.dispose()
         self.forumTopicNotificationExceptionsDisposable?.dispose()
         self.translationStateDisposable?.dispose()

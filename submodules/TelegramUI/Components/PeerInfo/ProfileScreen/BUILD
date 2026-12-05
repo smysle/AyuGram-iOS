@@ -202,6 +202,9 @@ swift_library(
         "//submodules/TelegramUI/Components/EntityKeyboard",
         "//submodules/LegacyComponents",
         "//submodules/SSignalKit/SSignalKit",
+        "//submodules/AyuSettings:AyuSettings",
+        "//submodules/AyuCore:AyuCore",
+        "//submodules/AyuUI:AyuUI",
     ],
     visibility = [
         "//visibility:public",

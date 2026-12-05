@@ -12,6 +12,8 @@ import TextFormat
 import Markdown
 import Display
 import TelegramStringFormatting
+import AyuSettings
+import AyuCore
 
 struct ChatHistoryEntriesForViewState {
     private var messageStableIdToLocalId: [UInt32: Int64] = [:]
@@ -356,6 +358,282 @@ func chatHistoryEntriesForView(
             }
         }
         entries = flatEntries
+    }
+
+    var appendedAyuDeleted = false
+    let ayuSubjectAllowsDeletedProjection: Bool
+    switch subject {
+    case .none, .message:
+        ayuSubjectAllowsDeletedProjection = true
+    case .tag, .scheduledMessages, .pinnedMessages, .messageOptions, .customChatContents:
+        ayuSubjectAllowsDeletedProjection = false
+    }
+
+    if AyuSettingsManager.shared.currentConfiguration.saveDeletedMessages,
+       !historyAppearsCleared,
+       !isMusicPlaylist,
+       ayuSubjectAllowsDeletedProjection,
+       !(associatedData.subject?.isService ?? false),
+       let peerId = location.peerId {
+        let ayuDialog: AyuDialogId?
+        switch peerId.namespace {
+        case Namespaces.Peer.CloudUser:
+            ayuDialog = .user(peerId.id._internalGetInt64Value())
+        case Namespaces.Peer.CloudGroup:
+            ayuDialog = .basicGroup(peerId.id._internalGetInt64Value())
+        case Namespaces.Peer.CloudChannel:
+            ayuDialog = .channel(peerId.id._internalGetInt64Value())
+        default:
+            ayuDialog = nil
+        }
+
+        if let ayuDialog = ayuDialog {
+            let userId = context.account.peerId.id._internalGetInt64Value()
+            let dialogId = ayuDialog.dialogId
+            let topicId = location.threadId ?? 0
+
+            var existingCloudIds = Set<Int64>()
+            var minCloudId: Int64?
+            var maxCloudId: Int64?
+            var knownPeers: [PeerId: Peer] = cachedPeerDataPeers
+            if let chatPeer = chatPeer {
+                knownPeers[chatPeer.id] = chatPeer
+            }
+            if let accountPeer = associatedData.accountPeer {
+                let rawAccountPeer = accountPeer._asPeer()
+                knownPeers[rawAccountPeer.id] = rawAccountPeer
+            }
+            for viewEntry in view.entries {
+                let liveMessage = viewEntry.message
+                if liveMessage.id.namespace == Namespaces.Message.Cloud {
+                    let msgId = Int64(liveMessage.id.id)
+                    existingCloudIds.insert(msgId)
+                    if let currentMin = minCloudId {
+                        if msgId < currentMin {
+                            minCloudId = msgId
+                        }
+                    } else {
+                        minCloudId = msgId
+                    }
+                    if let currentMax = maxCloudId {
+                        if msgId > currentMax {
+                            maxCloudId = msgId
+                        }
+                    } else {
+                        maxCloudId = msgId
+                    }
+                }
+                if let author = liveMessage.author {
+                    knownPeers[author.id] = author
+                }
+                for (knownPeerId, knownPeer) in liveMessage.peers {
+                    knownPeers[knownPeerId] = knownPeer
+                }
+            }
+
+            let lowerCloudBound: Int64?
+            if let earlierId = view.earlierId {
+                if let minCloudId = minCloudId {
+                    lowerCloudBound = minCloudId
+                } else if earlierId.id.namespace == Namespaces.Message.Cloud {
+                    lowerCloudBound = Int64(earlierId.id.id)
+                } else {
+                    lowerCloudBound = nil
+                }
+            } else {
+                lowerCloudBound = nil
+            }
+
+            let upperCloudBound: Int64?
+            if let laterId = view.laterId {
+                if let maxCloudId = maxCloudId {
+                    upperCloudBound = maxCloudId
+                } else if laterId.id.namespace == Namespaces.Message.Cloud {
+                    upperCloudBound = Int64(laterId.id.id)
+                } else {
+                    upperCloudBound = nil
+                }
+            } else {
+                upperCloudBound = nil
+            }
+
+            let hasUnboundedPaginatedEdge = (view.earlierId != nil && lowerCloudBound == nil) || (view.laterId != nil && upperCloudBound == nil)
+            let canProjectWindow = (!view.isLoading || !existingCloudIds.isEmpty) && !hasUnboundedPaginatedEdge
+            if canProjectWindow {
+                let snapshots = (try? AyuHistoryManager.shared.fetchDeletedMessages(
+                    userId: userId,
+                    dialogId: dialogId,
+                    topicId: topicId,
+                    minMessageId: lowerCloudBound,
+                    maxMessageId: upperCloudBound,
+                    limit: 200
+                )) ?? []
+
+                var appendedDeleted = false
+                for snapshot in snapshots {
+                    if snapshot.messageId <= 0 || snapshot.messageId > Int64(Int32.max) {
+                        continue
+                    }
+                    if existingCloudIds.contains(snapshot.messageId) {
+                        continue
+                    }
+
+                    let messageId = MessageId(
+                        peerId: peerId,
+                        namespace: Namespaces.Message.Cloud,
+                        id: Int32(clamping: snapshot.messageId)
+                    )
+                    if pendingRemovedMessages.contains(messageId) {
+                        continue
+                    }
+
+                    let author: Peer?
+                    if snapshot.isOutgoing {
+                        if let accountPeer = knownPeers[context.account.peerId] {
+                            author = accountPeer
+                        } else if peerId.namespace == Namespaces.Peer.CloudChannel {
+                            author = chatPeer
+                        } else {
+                            author = TelegramUser(
+                                id: context.account.peerId,
+                                accessHash: nil,
+                                firstName: snapshot.authorName ?? "You",
+                                lastName: nil,
+                                username: nil,
+                                phone: nil,
+                                photo: [],
+                                botInfo: nil,
+                                restrictionInfo: nil,
+                                flags: [],
+                                emojiStatus: nil,
+                                usernames: [],
+                                storiesHidden: nil,
+                                nameColor: nil,
+                                backgroundEmojiId: nil,
+                                profileColor: nil,
+                                profileBackgroundEmojiId: nil,
+                                subscriberCount: nil,
+                                verificationIconFileId: nil
+                            )
+                        }
+                    } else if let chatPeer = chatPeer, snapshot.fromId == chatPeer.id.id._internalGetInt64Value() {
+                        author = chatPeer
+                    } else if snapshot.fromId > 0 {
+                        let authorPeerId = PeerId(
+                            namespace: Namespaces.Peer.CloudUser,
+                            id: PeerId.Id._internalFromInt64Value(snapshot.fromId)
+                        )
+                        if let resolved = knownPeers[authorPeerId] {
+                            author = resolved
+                        } else {
+                            author = TelegramUser(
+                                id: authorPeerId,
+                                accessHash: nil,
+                                firstName: snapshot.authorName ?? "Deleted Message",
+                                lastName: nil,
+                                username: nil,
+                                phone: nil,
+                                photo: [],
+                                botInfo: nil,
+                                restrictionInfo: nil,
+                                flags: [],
+                                emojiStatus: nil,
+                                usernames: [],
+                                storiesHidden: nil,
+                                nameColor: nil,
+                                backgroundEmojiId: nil,
+                                profileColor: nil,
+                                profileBackgroundEmojiId: nil,
+                                subscriberCount: nil,
+                                verificationIconFileId: nil
+                            )
+                        }
+                    } else {
+                        author = chatPeer
+                    }
+
+                    var messagePeers = SimpleDictionary<PeerId, Peer>()
+                    if let chatPeer = chatPeer {
+                        messagePeers[chatPeer.id] = chatPeer
+                    }
+                    if let author = author {
+                        messagePeers[author.id] = author
+                    }
+
+                    var messageAttributes: [MessageAttribute] = []
+                    if snapshot.editDate > 0 {
+                        messageAttributes.append(EditedMessageAttribute(date: Int32(clamping: snapshot.editDate), isHidden: false))
+                    }
+
+                    let displayText: String
+                    if !snapshot.text.isEmpty {
+                        displayText = snapshot.text
+                    } else if let fileName = snapshot.fileName, !fileName.isEmpty {
+                        displayText = "[\(fileName)]"
+                    } else if let mediaType = snapshot.mediaType, !mediaType.isEmpty {
+                        displayText = "[\(mediaType)]"
+                    } else {
+                        displayText = "[Deleted message]"
+                    }
+
+                    let syntheticStableId: UInt32 = 0xE000_0000 | (UInt32(truncatingIfNeeded: snapshot.messageId) & 0x0FFF_FFFF)
+                    let syntheticMessage = Message(
+                        stableId: syntheticStableId,
+                        stableVersion: 0,
+                        id: messageId,
+                        globallyUniqueId: nil,
+                        groupingKey: nil,
+                        groupInfo: nil,
+                        threadId: snapshot.topicId != 0 ? snapshot.topicId : nil,
+                        timestamp: Int32(clamping: snapshot.date),
+                        flags: snapshot.isOutgoing ? [] : [.Incoming],
+                        tags: [],
+                        globalTags: [],
+                        localTags: [],
+                        customTags: [],
+                        forwardInfo: nil,
+                        author: author,
+                        text: displayText,
+                        attributes: messageAttributes,
+                        media: [],
+                        peers: messagePeers,
+                        associatedMessages: SimpleDictionary<MessageId, Message>(),
+                        associatedMessageIds: [],
+                        associatedMedia: [:],
+                        associatedThreadInfo: nil,
+                        associatedStories: [:]
+                    )
+
+                    let selection: ChatHistoryMessageSelection
+                    if let selectedMessages = selectedMessages {
+                        selection = .selectable(selected: selectedMessages.contains(messageId), num: nil)
+                    } else {
+                        selection = .none
+                    }
+
+                    let adminRank = author.flatMap { adminRanks[$0.id] }
+                    let entryAttributes = ChatMessageEntryAttributes(
+                        rank: adminRank,
+                        isContact: false,
+                        contentTypeHint: .generic,
+                        updatingMedia: nil,
+                        isPlaying: false,
+                        isCentered: false,
+                        authorStoryStats: nil,
+                        displayContinueThreadFooter: false,
+                        pinToTop: false,
+                        isAyuDeleted: true
+                    )
+                    entries.append(.MessageEntry(syntheticMessage, presentationData, true, nil, selection, entryAttributes))
+                    appendedDeleted = true
+                }
+
+                if appendedDeleted {
+                    appendedAyuDeleted = true
+                    entries.sort(by: <)
+                }
+            }
+        }
     }
     
     var addBotForumHeader = false
@@ -732,7 +1010,7 @@ func chatHistoryEntriesForView(
                 } else {
                     isEmpty = false
                 }
-                if addedThreadHead {
+                if addedThreadHead || appendedAyuDeleted {
                     isEmpty = false
                 }
                 if isEmpty {

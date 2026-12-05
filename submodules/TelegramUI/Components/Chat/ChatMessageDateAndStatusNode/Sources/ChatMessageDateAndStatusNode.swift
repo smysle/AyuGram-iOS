@@ -13,6 +13,7 @@ import AnimationCache
 import MultiAnimationRenderer
 import TelegramStringFormatting
 import StaticGlassBackground
+import AyuSettings
 
 private func maybeAddRotationAnimation(_ layer: CALayer, duration: Double) {
     if let _ = layer.animation(forKey: "clockFrameAnimation") {
@@ -610,7 +611,14 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
             if arguments.edited {
                 if let useEditedTimestamp = arguments.context.getAppConfigValue("message_primary_edited_date") as? Bool, useEditedTimestamp {
                 } else {
-                    updatedDateText = "\(arguments.presentationData.strings.Conversation_MessageEditedLabel) \(updatedDateText)"
+                    let customEditedMark = AyuSettingsManager.shared.currentConfiguration.editedMark
+                    let trimmedEditedMark = customEditedMark.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if trimmedEditedMark.isEmpty {
+                    } else if trimmedEditedMark == "edited" {
+                        updatedDateText = "\(arguments.presentationData.strings.Conversation_MessageEditedLabel) \(updatedDateText)"
+                    } else {
+                        updatedDateText = "\(customEditedMark) \(updatedDateText)"
+                    }
                 }
             }
             if let impressionCount = arguments.impressionCount {

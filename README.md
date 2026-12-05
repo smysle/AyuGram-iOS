@@ -33,8 +33,8 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the complete architecture
 
 ### Roadmap
 
-- **M0 (Current — Bootstrap & Core Spec Conformance)**: Dual-branch repo, all 14 submodules fixed & initialized, `one.ayugram.ios` / `AyuGram` branding, 10-year fake codesigning generator, isolated `AyuSettings` / `AyuCore` / `AyuUI` modules passing all 84 golden spec vectors, and CI/Release pipelines.
-- **M1**: Ghost Mode hooks (legacy & Lean `SyncCore`), anti-delete & edit-history capture (`StateReplay+Messages`) + SQLCipher media archival + inline deleted-message projection.
+- **M0 (Completed — Bootstrap & Core Spec Conformance)**: Dual-branch repo, all 14 submodules fixed & initialized, `one.ayugram.ios` / `AyuGram` branding, 10-year fake codesigning generator, isolated `AyuSettings` / `AyuCore` / `AyuUI` modules passing all 84 golden spec vectors, and CI/Release pipelines.
+- **M1 (Current — Core Privacy Loop & History)**: Thread-safe `AyuSettingsManager`, `AyuGhostRuntime` + Ghost Mode hooks across legacy & Lean `SyncCore` paths (read receipts, stories, typing, presence, scheduled `+12s` / silent send, `markReadAfterAction`, 3s debounced offline packet), anti-delete & edit-history capture (`StateReplay+Messages` & `StoredMessageConfirmation`) with SQLCipher v102 archival + media archiver, inline deleted-message projection & custom marks, Nagram-inspired `AyuUI` Preferences / Edit History / Deleted Archive / Tap-to-Copy Message Details, and Legacy + Settings v2 integration.
 - **M2**: Regex message filters, LLM / DeepL / custom translator integration, `OpenUrl` URL hygiene & link preview rewriter, and cross-platform settings/filter backup UI.
 - **M3**: Settings v2 integration, Ghost quick-toggle, Streamer Mode, custom marks & icons, localization (`en` / `zh-hans` / `ru`), and TrollStore/AltStore/LiveContainer verification matrix.
 
@@ -51,7 +51,7 @@ python3 -m unittest discover -s build-system/Make/tests -v
 # 2. Swift host unit tests against docs/core-spec/golden-vectors.v1.json
 swift test --package-path submodules/AyuSettings -Xswiftc -warnings-as-errors
 swift test --package-path submodules/AyuCore -Xswiftc -warnings-as-errors
-swift build --package-path submodules/AyuUI -Xswiftc -warnings-as-errors
+swift test --package-path submodules/AyuUI -Xswiftc -warnings-as-errors
 ```
 
 ### Building Unsigned `.ipa` Packages
@@ -133,7 +133,7 @@ python3 -m unittest discover -s build-system/Make/tests -v
 # 2. 运行 Swift 单元测试（全量校验 docs/core-spec/golden-vectors.v1.json）
 swift test --package-path submodules/AyuSettings -Xswiftc -warnings-as-errors
 swift test --package-path submodules/AyuCore -Xswiftc -warnings-as-errors
-swift build --package-path submodules/AyuUI -Xswiftc -warnings-as-errors
+swift test --package-path submodules/AyuUI -Xswiftc -warnings-as-errors
 ```
 
 ### 构建未签名 `.ipa`

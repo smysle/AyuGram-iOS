@@ -7,6 +7,7 @@ public enum SettingsSection: Int, CaseIterable {
     case phone
     case accounts
     case myProfile
+    case ayuGram
     case wallet
     case proxy
     case apps
@@ -107,6 +108,7 @@ public enum SettingsRow: Equatable {
     case account(SettingsAccount)
     case addAccount
     case myProfile
+    case ayuGram(ghostModeActive: Bool)
     /// Money: the balance as its label above 0.01 TON; the NEW pill after its title always.
     case wallet(showsBalance: Bool)
     case proxy(SettingsProxyState)
@@ -165,6 +167,8 @@ public struct SettingsFacts: Equatable {
     public var tonValue: Int64?
     public var hasPassport: Bool = false
     public var hasWatchApp: Bool = false
+    public var showAyuGram: Bool = false
+    public var ayuGhostModeActive: Bool = false
 
     public init() {
     }
@@ -195,6 +199,9 @@ public func settingsSections(_ f: SettingsFacts) -> [(section: SettingsSection, 
         rows[.accounts] = f.otherAccounts.map(SettingsRow.account) + [.addAccount]
     }
     rows[.myProfile] = [.myProfile]
+    if f.showAyuGram {
+        rows[.ayuGram] = [.ayuGram(ghostModeActive: f.ayuGhostModeActive)]
+    }
     if f.walletAvailable {
         rows[.wallet] = [.wallet(showsBalance: (f.walletBalanceNano ?? 0) > settingsWalletBalanceThreshold)]
     }

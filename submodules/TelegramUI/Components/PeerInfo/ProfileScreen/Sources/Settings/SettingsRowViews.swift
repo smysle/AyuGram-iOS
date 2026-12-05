@@ -14,6 +14,8 @@ import SettingsModel
 import WalletContext
 import NewsFeedSupport
 import DeviceAccess
+import AyuSettings
+import AyuUI
 
 /// What a Settings row's tap does (today's `PeerInfoInteraction` calls from `PeerInfoSettingsItems.swift`).
 enum SettingsRowAction {
@@ -167,6 +169,15 @@ enum SettingsRowBuilder {
                     cardRows.append(ProfileScreenComponent.disclosureRow(id: id, icon: botIcons[bot.peer.id] ?? UIImage(), title: bot.shortName, value: .none, titleBadge: titleBadge, rowsContext: c, contents: &contents))
                 case .myProfile:
                     cardRows.append(disclosure("myProfile", icon: PresentationResourcesSettings.myProfile, title: strings.Settings_MyProfile, destination: .profile))
+                case let .ayuGram(ghostModeActive):
+                    cardRows.append(disclosure(
+                        "ayuGram",
+                        icon: PresentationResourcesSettings.settings,
+                        title: "AyuGram Preferences",
+                        value: ghostModeActive ? .text("Ghost") : .none,
+                        titleBadge: ghostModeActive ? ProfileDisclosureRowContent.TitleBadge(text: "GHOST", color: theme.list.itemAccentColor) : nil,
+                        destination: .ayuGram
+                    ))
                 case let .wallet(showsBalance):
                     let value: ProfileDisclosureRowContent.Value
                     if showsBalance, let balance = data.globalSettings?.walletBalance {
@@ -325,6 +336,12 @@ func settingsFacts(data: PeerInfoScreenData, context: AccountContext) -> Setting
     if let tonState = data.tonState {
         f.tonValue = tonState.balance.value
     }
+    f.showAyuGram = true
+    let ayuSummary = AyuSettingsEntryPoint.makeSummary(
+        configuration: AyuSettingsManager.shared.currentConfiguration,
+        accountUserId: String(context.account.peerId.id._internalGetInt64Value())
+    )
+    f.ayuGhostModeActive = ayuSummary.ghostModeActive
     return f
 }
 
@@ -361,6 +378,8 @@ struct SettingsRowsKey: Equatable {
             return "powerSaving"
         case .stars:
             return "stars"
+        case .ayuGram:
+            return "ayuGram"
         default:
             return "\(row)"
         }

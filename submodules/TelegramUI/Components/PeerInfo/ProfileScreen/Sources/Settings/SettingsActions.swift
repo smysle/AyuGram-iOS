@@ -61,6 +61,7 @@ enum SettingsDestination {
     case stars
     case ton
     case wallet
+    case ayuGram
 }
 
 /// Today's Settings destinations (`PeerInfoScreenSettingsActions.swift`'s `openSettings(section:)`, ported to the Settings
@@ -341,6 +342,8 @@ extension SettingsScreen {
                 return
             }
             self.trimPush(context.sharedContext.makeWalletScreen(context: context))
+        case .ayuGram:
+            self.trimPush(makeAyuPreferencesController(context: context))
         }
     }
 

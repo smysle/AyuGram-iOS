@@ -43,6 +43,8 @@ import ChatNewThreadInfoItem
 import PhoneNumberFormat
 import ChatHistoryListViewBackend
 import Postbox
+import AyuSettings
+import AyuCore
 
 struct ChatTopVisibleMessageRange: Equatable {
     var lowerBound: MessageIndex
@@ -715,6 +717,10 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             }
         }
     }
+
+    private var ayuHistoryVersion: Int = 0
+    private let ayuHistoryVersionPromise = ValuePromise<Int>(0)
+    private var ayuNotificationObservers: [NSObjectProtocol] = []
     
     private let justSentTextMessagePromise = ValuePromise<Bool>(false)
     var justSentTextMessage: Bool = false {
@@ -1558,9 +1564,62 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         self.listView.scrollGestureHostView.addGestureRecognizer(selectionRecognizer)
 
         self.loadNextGenericReactionEffect(context: context)
+
+        let ayuAccountUserId = context.account.peerId.id._internalGetInt64Value()
+        let ayuTargetDialogId: Int64?
+        if let peerId = chatLocation.peerId {
+            switch peerId.namespace {
+            case Namespaces.Peer.CloudUser:
+                ayuTargetDialogId = AyuDialogId.user(peerId.id._internalGetInt64Value()).dialogId
+            case Namespaces.Peer.CloudGroup:
+                ayuTargetDialogId = AyuDialogId.basicGroup(peerId.id._internalGetInt64Value()).dialogId
+            case Namespaces.Peer.CloudChannel:
+                ayuTargetDialogId = AyuDialogId.channel(peerId.id._internalGetInt64Value()).dialogId
+            default:
+                ayuTargetDialogId = nil
+            }
+        } else {
+            ayuTargetDialogId = nil
+        }
+
+        let historyObserver = NotificationCenter.default.addObserver(
+            forName: AyuHistoryManager.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let strongSelf = self else {
+                return
+            }
+            if let notifiedUserId = notification.userInfo?[AyuHistoryManager.userIdUserInfoKey] as? Int64,
+               notifiedUserId != ayuAccountUserId {
+                return
+            }
+            if let notifiedDialogId = notification.userInfo?[AyuHistoryManager.dialogIdUserInfoKey] as? Int64 {
+                if let expectedDialogId = ayuTargetDialogId, notifiedDialogId != expectedDialogId {
+                    return
+                }
+            }
+            strongSelf.ayuHistoryVersion += 1
+            strongSelf.ayuHistoryVersionPromise.set(strongSelf.ayuHistoryVersion)
+        }
+        let settingsObserver = NotificationCenter.default.addObserver(
+            forName: AyuSettingsManager.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let strongSelf = self else {
+                return
+            }
+            strongSelf.ayuHistoryVersion += 1
+            strongSelf.ayuHistoryVersionPromise.set(strongSelf.ayuHistoryVersion)
+        }
+        self.ayuNotificationObservers = [historyObserver, settingsObserver]
     }
     
     deinit {
+        for observer in self.ayuNotificationObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
         self.historyDisposable.dispose()
         self.readHistoryDisposable.dispose()
         self.interactiveReadActionDisposable?.dispose()
@@ -2133,7 +2192,8 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             self.currentlyPlayingMessageIdPromise.get(),
             self.scrollToMessageIdPromise.get(),
             self.chatHasBotsPromise.get(),
-            self.allAdMessagesPromise.get()
+            self.allAdMessagesPromise.get(),
+            self.ayuHistoryVersionPromise.get()
         )
         
         let contentSettings = self.context.engine.data.subscribe(TelegramEngine.EngineData.Item.Configuration.ContentSettings())
@@ -2215,6 +2275,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             }
         }
                 
+        let previousAyuHistoryVersion = Atomic<Int?>(value: nil)
         let startTime = CFAbsoluteTimeGetCurrent()
         var measure_isFirstTime = true
         let messageViewQueue = Queue.mainQueue()
@@ -2247,7 +2308,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             contentSettings |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_contentSettings")
         ) |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_firstChatHistoryTransition")).startStrict(next: { [weak self] update, chatPresentationData, selectedMessages, updatingMedia, networkType, preferredStoryHighQuality, animatedEmojiAndGiftStickers, additionalAnimatedEmojiStickers, customChannelDiscussionReadState, customThreadOutgoingReadState, availableReactions, availableMessageEffects, savedMessageTags, defaultReaction, accountPeer, accountCountry, suggestAudioTranscription, promises, topicAuthorId, translationState, maxReadStoryId, recommendedChannels, audioTranscriptionTrial, chatThemes, deviceContactsNumbers, contentSettings in
             let (animatedEmojiStickers, premiumGiftStickers, tonGiftStickers) = animatedEmojiAndGiftStickers
-            let (historyAppearsCleared, pendingUnpinnedAllMessages, pendingRemovedMessages, currentlyPlayingMessageIdAndType, scrollToMessageId, chatHasBots, allAdMessages) = promises
+            let (historyAppearsCleared, pendingUnpinnedAllMessages, pendingRemovedMessages, currentlyPlayingMessageIdAndType, scrollToMessageId, chatHasBots, allAdMessages, ayuHistoryVersion) = promises
             
             if measure_isFirstTime {
                 measure_isFirstTime = false
@@ -2794,6 +2855,10 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                 
                 var forceUpdateAll = false
                 if let previous = previous, previous.associatedData.isPremium != processedView.associatedData.isPremium {
+                    forceUpdateAll = true
+                }
+                let lastAyuHistoryVersion = previousAyuHistoryVersion.swap(ayuHistoryVersion)
+                if let lastAyuHistoryVersion = lastAyuHistoryVersion, lastAyuHistoryVersion != ayuHistoryVersion {
                     forceUpdateAll = true
                 }
                 

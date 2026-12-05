@@ -15,12 +15,15 @@ import PeerNameColorItem
 import WalletContext
 import NewsFeedSupport
 import PeerInfoData
+import AyuSettings
+import AyuUI
 
 enum SettingsSection: Int, CaseIterable {
     case edit
     case phone
     case accounts
     case myProfile
+    case ayuGram
     case wallet
     case proxy
     case apps
@@ -154,6 +157,20 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
         items[.myProfile]!.append(PeerInfoScreenDisclosureItem(id: 0, text: presentationData.strings.Settings_MyProfile, icon: PresentationResourcesSettings.myProfile, action: {
             interaction.openSettings(.profile)
         }))
+
+        let ayuSummary = AyuSettingsEntryPoint.makeSummary(
+            configuration: AyuSettingsManager.shared.currentConfiguration,
+            accountUserId: String(context.account.peerId.id._internalGetInt64Value())
+        )
+        items[.ayuGram]!.append(PeerInfoScreenDisclosureItem(
+            id: 0,
+            label: ayuSummary.ghostModeActive ? .titleBadge("Ghost", presentationData.theme.list.itemAccentColor) : .none,
+            text: ayuSummary.title,
+            icon: PresentationResourcesSettings.settings,
+            action: {
+                interaction.openSettings(.ayuGram)
+            }
+        ))
         
         if WalletConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 }).isAvailable {
             let balanceText: NSAttributedString

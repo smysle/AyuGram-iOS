@@ -21,6 +21,7 @@ import SettingsUI
 import MediaEditor
 import MediaEditorScreen
 import LegacyComponents
+import AyuSettings
 
 /// Settings v2 (docs/superpowers/specs/2026-11-20-settings-v2-design.md): the Settings tab on the page core
 /// (`ProfilePageCore`) with profile v2's look and CoreList scrolling, behind Debug Settings ▸ "Settings v2 [Restart App]"
@@ -76,6 +77,7 @@ public final class SettingsScreen: ViewControllerComponentContainer, PeerInfoScr
     private var isStatusBarApplyPending = false
 
     private var dataDisposable: Disposable?
+    private var ayuSettingsObserver: NSObjectProtocol?
     /// The rows' structure last applied (which rows, not their values): a change animates.
     private var appliedRowsKey: [SettingsRowsKey]?
     private weak var appliedBackTitleStrings: PresentationStrings?
@@ -271,6 +273,14 @@ public final class SettingsScreen: ViewControllerComponentContainer, PeerInfoScr
             self.tabBarItem.badgeValue = value.badgeValue
             self.tabBarItem.accessibilityValue = value.badgeAccessibilityValue
         })
+
+        self.ayuSettingsObserver = NotificationCenter.default.addObserver(
+            forName: AyuSettingsManager.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.pageView?.state?.updated(transition: .immediate)
+        }
     }
 
     // MARK: - The bar
@@ -439,6 +449,9 @@ public final class SettingsScreen: ViewControllerComponentContainer, PeerInfoScr
         self.logoutConfirmationDisposable.dispose()
         self.personalChannelsDisposable?.dispose()
         self.orbitGiftsDisposable?.dispose()
+        if let ayuSettingsObserver = self.ayuSettingsObserver {
+            NotificationCenter.default.removeObserver(ayuSettingsObserver)
+        }
     }
 
     /// Today's Settings' data (`PeerInfoScreenImpl(isSettings: true)`: the controller's sessions and accounts, the node's

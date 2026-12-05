@@ -168,4 +168,15 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertEqual(self.rows(f, in: .myProfile), [.myProfile])
         XCTAssertEqual(self.rows(f, in: .support), [.askQuestion, .faq, .features])
     }
+
+    func testAyuGramDedicatedSectionAndGhostBadgeState() {
+        var f = self.facts()
+        XCTAssertTrue(self.rows(f, in: .ayuGram).isEmpty)
+        f.showAyuGram = true
+        XCTAssertEqual(self.rows(f, in: .ayuGram), [.ayuGram(ghostModeActive: false)])
+        f.ayuGhostModeActive = true
+        XCTAssertEqual(self.rows(f, in: .ayuGram), [.ayuGram(ghostModeActive: true)])
+        let sections = settingsSections(f).map(\.section)
+        XCTAssertEqual(sections, [.edit, .myProfile, .ayuGram, .shortcuts, .advanced, .payment, .support])
+    }
 }

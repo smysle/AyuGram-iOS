@@ -1,0 +1,347 @@
+import AyuCore
+import AyuSettings
+import AyuUI
+import Foundation
+import XCTest
+
+final class AyuUITests: XCTestCase {
+    // MARK: - AyuThemePalette
+
+    func testThemePaletteDefaultsAndPresets() {
+        let light = AyuThemePalette()
+        XCTAssertFalse(light.isDark)
+        XCTAssertEqual(light.backgroundColorHex, 0xF2F2F7)
+        XCTAssertEqual(light.sectionBackgroundColorHex, 0xFFFFFF)
+        XCTAssertEqual(light.primaryTextColorHex, 0x000000)
+        XCTAssertEqual(light.secondaryTextColorHex, 0x8E8E93)
+        XCTAssertEqual(light.accentColorHex, 0x007AFF)
+        XCTAssertEqual(light.destructiveColorHex, 0xFF3B30)
+        XCTAssertEqual(light.separatorColorHex, 0xC6C6C8)
+        XCTAssertEqual(light, AyuThemePalette.light)
+
+        let dark = AyuThemePalette.dark
+        XCTAssertTrue(dark.isDark)
+        XCTAssertEqual(dark.backgroundColorHex, 0x000000)
+        XCTAssertEqual(dark.sectionBackgroundColorHex, 0x1C1C1E)
+        XCTAssertNotEqual(light, dark)
+    }
+
+    func testThemePaletteRgbComponents() {
+        let rgb = AyuThemePalette.rgbComponents(from: 0x007AFF)
+        XCTAssertEqual(rgb.red, 0.0, accuracy: 0.0001)
+        XCTAssertEqual(rgb.green, Double(0x7A) / 255.0, accuracy: 0.0001)
+        XCTAssertEqual(rgb.blue, 1.0, accuracy: 0.0001)
+
+        // Ensure upper alpha byte in 32-bit ARGB hex is safely ignored for RGB extraction
+        let argb = AyuThemePalette.rgbComponents(from: 0xFF007AFF)
+        XCTAssertEqual(argb.red, rgb.red, accuracy: 0.0001)
+        XCTAssertEqual(argb.green, rgb.green, accuracy: 0.0001)
+        XCTAssertEqual(argb.blue, rgb.blue, accuracy: 0.0001)
+    }
+
+    // MARK: - AyuMessageDetailsBuilder
+
+    func testDatacenterNamesDesktopAndNagramParity() {
+        XCTAssertEqual(AyuMessageDetailsBuilder.datacenterName(for: 1), "DC1 — Miami")
+        XCTAssertEqual(AyuMessageDetailsBuilder.datacenterName(for: 2), "DC2 — Amsterdam")
+        XCTAssertEqual(AyuMessageDetailsBuilder.datacenterName(for: 3), "DC3 — Miami")
+        XCTAssertEqual(AyuMessageDetailsBuilder.datacenterName(for: 4), "DC4 — Amsterdam")
+        XCTAssertEqual(AyuMessageDetailsBuilder.datacenterName(for: 5), "DC5 — Singapore")
+        XCTAssertEqual(AyuMessageDetailsBuilder.datacenterName(for: 9), "DC9")
+        XCTAssertEqual(AyuMessageDetailsBuilder.datacenterName(for: 0), "Unknown")
+    }
+
+    func testTimestampAndMediaFormatters() {
+        let utc = TimeZone(secondsFromGMT: 0)!
+        XCTAssertEqual(
+            AyuMessageDetailsBuilder.formatTimestamp(1_700_000_000, timeZone: utc),
+            "2023-11-14 22:13:20"
+        )
+
+        XCTAssertEqual(AyuMessageDetailsBuilder.formatFileSize(0), "0 B")
+        XCTAssertEqual(AyuMessageDetailsBuilder.formatFileSize(512), "512 B")
+        XCTAssertEqual(AyuMessageDetailsBuilder.formatFileSize(1536), "1.50 KB (1536 B)")
+        XCTAssertEqual(AyuMessageDetailsBuilder.formatFileSize(2 * 1024 * 1024), "2.00 MB (2097152 B)")
+        XCTAssertEqual(AyuMessageDetailsBuilder.formatByteCount(3 * 1024 * 1024 * 1024), "3.00 GB")
+
+        XCTAssertEqual(AyuMessageDetailsBuilder.formatDuration(12.4), "0:12")
+        XCTAssertEqual(AyuMessageDetailsBuilder.formatDuration(65.0), "1:05")
+        XCTAssertEqual(AyuMessageDetailsBuilder.formatDuration(3661.0), "1:01:01")
+    }
+
+    func testMessageDetailsSectionsAndCopyAllFullPayload() {
+        let utc = TimeZone(secondsFromGMT: 0)!
+        let payload = AyuMessageDetailsPayload(
+            messageId: 4242,
+            dialogId: -1_234_567,
+            peerTitle: "AyuGram Dev",
+            peerBareId: 1_234_567,
+            peerBotApiId: -1_000_001_234_567,
+            fromId: 777_000,
+            fromName: "HelperBot",
+            isBotAuthor: true,
+            date: 1_700_000_000,
+            editDate: 1_700_000_300,
+            isScheduled: true,
+            isDeletedSnapshot: true,
+            editRevisionCount: 3,
+            forwardAuthorName: "Alice",
+            forwardDate: 1_699_999_000,
+            mediaFileName: "demo.mp4",
+            mediaMimeType: "video/mp4",
+            mediaSizeBytes: 1_572_864,
+            mediaDimensions: "1920x1080",
+            mediaDurationSeconds: 125.0,
+            datacenterId: 5
+        )
+
+        let sections = AyuMessageDetailsBuilder.buildSections(from: payload, timeZone: utc)
+        XCTAssertEqual(
+            sections.map(\.id),
+            ["message", "peer_author", "timestamps", "forwarding", "media", "datacenter"]
+        )
+
+        let messageSection = sections[0]
+        XCTAssertTrue(messageSection.rows.contains(where: { $0.id == "message_id" && $0.value == "4242" }))
+        XCTAssertTrue(messageSection.rows.contains(where: { $0.id == "scheduled" && $0.value == "Yes" }))
+        XCTAssertTrue(messageSection.rows.contains(where: { $0.id == "deleted_snapshot" && $0.value == "Deleted Snapshot" }))
+        XCTAssertTrue(messageSection.rows.contains(where: { $0.id == "edit_revisions" && $0.value == "3" }))
+
+        let peerSection = sections[1]
+        XCTAssertTrue(peerSection.rows.contains(where: {
+            $0.id == "from_name" && $0.value == "HelperBot [Bot]" && $0.copyValue == "HelperBot"
+        }))
+        XCTAssertTrue(peerSection.rows.contains(where: { $0.id == "peer_bot_api_id" && $0.value == "-1000001234567" }))
+
+        let mediaSection = sections[4]
+        XCTAssertTrue(mediaSection.rows.contains(where: { $0.id == "media_size" && $0.value == "1.50 MB (1572864 B)" }))
+        XCTAssertTrue(mediaSection.rows.contains(where: { $0.id == "media_duration" && $0.value == "2:05" }))
+
+        let dcSection = sections[5]
+        XCTAssertEqual(dcSection.rows.first?.value, "DC5 — Singapore")
+
+        let copyAll = AyuMessageDetailsBuilder.buildCopyAllText(from: payload, timeZone: utc)
+        XCTAssertTrue(copyAll.contains("[Message]"))
+        XCTAssertTrue(copyAll.contains("Message ID: 4242"))
+        XCTAssertTrue(copyAll.contains("Date: 2023-11-14 22:13:20"))
+        XCTAssertTrue(copyAll.contains("Edited Date: 2023-11-14 22:18:20"))
+        XCTAssertTrue(copyAll.contains("Original Author: Alice"))
+        XCTAssertTrue(copyAll.contains("File Name: demo.mp4"))
+        XCTAssertTrue(copyAll.contains("Datacenter: DC5 — Singapore"))
+    }
+
+    func testMessageDetailsMinimalPayloadOmitsOptionalSections() {
+        let utc = TimeZone(secondsFromGMT: 0)!
+        let payload = AyuMessageDetailsPayload(
+            messageId: 10,
+            dialogId: 99,
+            peerTitle: "Private Chat",
+            peerBareId: 99,
+            peerBotApiId: 99,
+            date: 1_700_000_000
+        )
+
+        let sections = AyuMessageDetailsBuilder.buildSections(from: payload, timeZone: utc)
+        XCTAssertEqual(sections.map(\.id), ["message", "peer_author", "timestamps"])
+        XCTAssertFalse(sections[0].rows.contains(where: { $0.id == "scheduled" }))
+        XCTAssertFalse(sections[0].rows.contains(where: { $0.id == "deleted_snapshot" }))
+    }
+
+    // MARK: - AyuGhostSummaryPresentation
+
+    func testGhostSummaryPresentationCountsAndLocks() {
+        var config = AyuConfiguration()
+        config.useGlobalGhostMode = true
+
+        // Default off: 0/5
+        let offSummary = AyuGhostSummaryPresentation.make(configuration: config, accountUserId: "1001")
+        XCTAssertFalse(offSummary.isGhostModeActive)
+        XCTAssertEqual(offSummary.activeCount, 0)
+        XCTAssertEqual(offSummary.badgeText, "0/5")
+        XCTAssertEqual(offSummary.resolvedAccountKey, AyuGhostPolicy.globalAccountKey)
+        XCTAssertEqual(offSummary.flags.count, 5)
+        XCTAssertTrue(offSummary.flags.allSatisfy { !$0.isEnabled && !$0.isLocked })
+
+        // Partial 2/5
+        var accountSettings = AyuGhostModeAccountSettings()
+        accountSettings = AyuGhostSummaryPresentation.settingFlag(.dontReadMessages, enabled: true, in: accountSettings)
+        accountSettings = AyuGhostSummaryPresentation.settingFlag(.dontSendTyping, enabled: true, in: accountSettings)
+        accountSettings = AyuGhostSummaryPresentation.togglingLock(.dontSendOnline, in: accountSettings)
+        config.ghostModeSettings[AyuGhostPolicy.globalAccountKey] = accountSettings
+
+        let partial = AyuGhostSummaryPresentation.make(configuration: config, accountUserId: "1001")
+        XCTAssertFalse(partial.isGhostModeActive)
+        XCTAssertEqual(partial.activeCount, 2)
+        XCTAssertEqual(partial.badgeText, "2/5")
+        XCTAssertTrue(partial.statusSubtitle.contains("2/5"))
+        XCTAssertTrue(partial.flags.first(where: { $0.kind == .dontSendOnline })?.isLocked == true)
+
+        // Master enable preserves locked `dontSendOnline` (still false -> 4/5 active, yet Ghost Mode active!)
+        let masterOn = AyuGhostPolicy.toggledGhostModeSettings(accountSettings, enable: true)
+        config.ghostModeSettings[AyuGhostPolicy.globalAccountKey] = masterOn
+
+        let activeLocked = AyuGhostSummaryPresentation.make(configuration: config, accountUserId: "1001")
+        XCTAssertTrue(activeLocked.isGhostModeActive)
+        XCTAssertEqual(activeLocked.activeCount, 4)
+        XCTAssertEqual(activeLocked.badgeText, "4/5")
+        XCTAssertTrue(activeLocked.statusSubtitle.contains("locked"))
+
+        // Per-account isolation
+        config.useGlobalGhostMode = false
+        let perAccount = AyuGhostSummaryPresentation.make(configuration: config, accountUserId: "9009")
+        XCTAssertEqual(perAccount.resolvedAccountKey, "9009")
+        XCTAssertEqual(perAccount.activeCount, 0)
+        XCTAssertEqual(perAccount.badgeText, "0/5")
+    }
+
+    // MARK: - AyuMarksPreviewPresentation
+
+    func testMarksPreviewPresentationUpdatesLive() {
+        var config = AyuConfiguration()
+        let defaultPreview = AyuMarksPreviewPresentation.make(configuration: config)
+        XCTAssertEqual(defaultPreview.deletedTimestampLine, "🧹 14:32")
+        XCTAssertEqual(defaultPreview.editedTimestampLine, "edited 14:35")
+        XCTAssertEqual(defaultPreview.deletedBubbleAlpha, 1.0, accuracy: 0.001)
+
+        config.deletedMark = "DEL"
+        config.editedMark = "upd"
+        config.semiTransparentDeletedMessages = true
+        config.showMessageSeconds = true
+
+        let customPreview = AyuMarksPreviewPresentation.make(configuration: config)
+        XCTAssertEqual(customPreview.deletedTimestampLine, "DEL 14:32:08")
+        XCTAssertEqual(customPreview.editedTimestampLine, "upd 14:35:42")
+        XCTAssertEqual(customPreview.deletedBubbleAlpha, 0.55, accuracy: 0.001)
+
+        config.deletedMark = "   "
+        config.editedMark = ""
+        let emptyMarkPreview = AyuMarksPreviewPresentation.make(configuration: config)
+        XCTAssertEqual(emptyMarkPreview.deletedTimestampLine, "14:32:08")
+        XCTAssertEqual(emptyMarkPreview.editedTimestampLine, "14:35:42")
+    }
+
+    // MARK: - Storage Stats & Builders
+
+    func testStorageStatsPresentation() {
+        let stats = AyuHistoryStats(deletedCount: 14, editedCount: 6, databaseSizeBytes: 24 * 1024)
+        let presentation = AyuStorageStatsPresentation.make(
+            stats: stats,
+            mediaArchiveSizeBytes: 2 * 1024 * 1024
+        )
+        XCTAssertEqual(presentation.deletedCount, 14)
+        XCTAssertEqual(presentation.editedCount, 6)
+        XCTAssertEqual(presentation.databaseSizeText, "24.00 KB")
+        XCTAssertEqual(presentation.mediaArchiveSizeText, "2.00 MB")
+        XCTAssertEqual(presentation.totalSizeBytes, 24 * 1024 + 2 * 1024 * 1024)
+        XCTAssertEqual(presentation.summaryText, "14 deleted • 6 edited")
+        XCTAssertTrue(presentation.detailText.contains("DB 24.00 KB"))
+        XCTAssertTrue(presentation.detailText.contains("Media 2.00 MB"))
+    }
+
+    func testEditHistoryAndDeletedArchiveBuilders() {
+        let utc = TimeZone(secondsFromGMT: 0)!
+        let rev2 = AyuStoredMessageSnapshot(
+            userId: 1,
+            dialogId: 2,
+            messageId: 100,
+            peerId: 2,
+            fromId: 2,
+            date: 1_700_000_000,
+            editDate: 1_700_000_060,
+            entityCreateDate: 1_700_000_060,
+            text: "Second text"
+        )
+        let rev1 = AyuStoredMessageSnapshot(
+            userId: 1,
+            dialogId: 2,
+            messageId: 100,
+            peerId: 2,
+            fromId: 2,
+            date: 1_700_000_000,
+            editDate: 0,
+            entityCreateDate: 1_700_000_010,
+            text: "Original text"
+        )
+
+        let editRows = AyuEditHistoryBuilder.buildRows(
+            revisions: [rev2, rev1],
+            currentText: "Final text",
+            currentEditDate: 1_700_000_120,
+            timeZone: utc
+        )
+        XCTAssertEqual(editRows.count, 3)
+        XCTAssertEqual(editRows[0].title, "Revision 1")
+        XCTAssertEqual(editRows[0].bodyText, "Original text")
+        XCTAssertEqual(editRows[1].title, "Revision 2")
+        XCTAssertEqual(editRows[1].bodyText, "Second text")
+        XCTAssertEqual(editRows[2].title, "Current Version")
+        XCTAssertEqual(editRows[2].bodyText, "Final text")
+        XCTAssertTrue(editRows[2].isCurrent)
+
+        let copyAllEdits = AyuEditHistoryBuilder.buildCopyAllText(messageId: 100, rows: editRows)
+        XCTAssertTrue(copyAllEdits.contains("Edit History — Message #100"))
+        XCTAssertTrue(copyAllEdits.contains("[Revision 1]"))
+        XCTAssertTrue(copyAllEdits.contains("Final text"))
+
+        let mediaOnlyDeleted = AyuStoredMessageSnapshot(
+            userId: 1,
+            dialogId: -555,
+            messageId: 200,
+            peerId: -555,
+            fromId: 42,
+            date: 1_700_000_500,
+            entityCreateDate: 1_700_000_500,
+            text: "",
+            mediaPath: "/tmp/200_photo.jpg",
+            authorName: "Bob",
+            fileName: "photo.jpg"
+        )
+        let deletedRows = AyuDeletedArchiveBuilder.buildMessageRows(
+            snapshots: [mediaOnlyDeleted],
+            timeZone: utc
+        )
+        XCTAssertEqual(deletedRows.count, 1)
+        XCTAssertEqual(deletedRows[0].authorTitle, "Bob")
+        XCTAssertEqual(deletedRows[0].mediaBadgeText, "Archived Media: photo.jpg")
+        XCTAssertEqual(deletedRows[0].bodyText, "[Archived Media: photo.jpg]")
+
+        let dialogRows = AyuDeletedArchiveBuilder.buildDialogRows(
+            dialogs: [(dialogId: -555, count: 1, latestTimestamp: 1_700_000_500)],
+            timeZone: utc
+        )
+        XCTAssertEqual(dialogRows.count, 1)
+        XCTAssertEqual(dialogRows[0].countText, "1 deleted")
+        XCTAssertTrue(dialogRows[0].subtitle.contains("2023-11-14"))
+    }
+
+    // MARK: - AyuSettingsEntryPoint Backward Compatibility
+
+    func testSettingsEntryPointBackwardCompatibility() {
+        var config = AyuConfiguration()
+        let inactive = AyuSettingsEntryPoint.makeSummary(configuration: config, accountUserId: "500")
+        XCTAssertEqual(inactive.title, "AyuGram Preferences")
+        XCTAssertFalse(inactive.ghostModeActive)
+        XCTAssertEqual(inactive.sections, AyuSettingsSectionIdentifier.allCases)
+
+        config.ghostModeSettings[AyuGhostPolicy.globalAccountKey] = AyuGhostPolicy.toggledGhostModeSettings(
+            AyuGhostModeAccountSettings(),
+            enable: true
+        )
+        let active = AyuSettingsEntryPoint.makeSummary(configuration: config, accountUserId: "500")
+        XCTAssertTrue(active.ghostModeActive)
+    }
+
+    func testPreferencesLabels() {
+        XCTAssertEqual(AyuPreferencesLabels.sendWithoutSoundTitle(.never), "Never")
+        XCTAssertEqual(AyuPreferencesLabels.sendWithoutSoundTitle(.inGhostMode), "In Ghost Mode")
+        XCTAssertEqual(AyuPreferencesLabels.sendWithoutSoundTitle(.always), "Always")
+
+        XCTAssertEqual(AyuPreferencesLabels.peerIdDisplayTitle(0), "Hidden")
+        XCTAssertEqual(AyuPreferencesLabels.peerIdDisplayTitle(1), "Telegram API")
+        XCTAssertEqual(AyuPreferencesLabels.peerIdDisplayTitle(2), "Bot API")
+
+        XCTAssertEqual(AyuPreferencesLabels.contextMenuVisibilityTitle(0), "Hidden")
+        XCTAssertEqual(AyuPreferencesLabels.contextMenuVisibilityTitle(1), "Visible")
+        XCTAssertEqual(AyuPreferencesLabels.contextMenuVisibilityTitle(2), "Extended")
+    }
+}
