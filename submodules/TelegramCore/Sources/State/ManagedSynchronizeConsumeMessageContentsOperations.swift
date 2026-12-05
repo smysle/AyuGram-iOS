@@ -1,3 +1,4 @@
+import AyuCore
 import Foundation
 import Postbox
 import SwiftSignalKit
@@ -130,8 +131,24 @@ func managedSynchronizeConsumeMessageContentOperations(postbox: Postbox, network
 }
 
 private func synchronizeConsumeMessageContents(transaction: Transaction, network: Network, stateManager: AccountStateManager, peerId: PeerId, operation: SynchronizeConsumeMessageContentsOperation, once: SyncCoreOutboxAttempt? = nil) -> Signal<Void, NoError> {
+    let accountUserId = ayuAccountUserId(stateManager.accountPeerId)
+    let dialogId = ayuDialogId(peerId)
+    let effectiveMessageIds: [MessageId]
+    if AyuGhostRuntime.shouldSendReadMessages(accountUserId: accountUserId, dialogId: dialogId, consumeBypass: true) {
+        effectiveMessageIds = operation.messageIds
+    } else {
+        effectiveMessageIds = operation.messageIds.filter { messageId in
+            guard let message = transaction.getMessage(messageId) else {
+                return false
+            }
+            return ayuMessageAllowsReadContentsPassthrough(message)
+        }
+        if effectiveMessageIds.isEmpty {
+            return .complete()
+        }
+    }
     if peerId.namespace == Namespaces.Peer.CloudUser || peerId.namespace == Namespaces.Peer.CloudGroup {
-        return requestRetryingTransientErrors(network.request(Api.functions.messages.readMessageContents(id: operation.messageIds.map { $0.id })), once: once, logTag: "SynchronizeConsumeMessageContents", describe: { "messages.readMessageContents" })
+        return requestRetryingTransientErrors(network.request(Api.functions.messages.readMessageContents(id: effectiveMessageIds.map { $0.id })), once: once, logTag: "SynchronizeConsumeMessageContents", describe: { "messages.readMessageContents" })
         |> map(Optional.init)
         |> `catch` { _ -> Signal<Api.messages.AffectedMessages?, NoError> in
             return .single(nil)
@@ -148,7 +165,7 @@ private func synchronizeConsumeMessageContents(transaction: Transaction, network
         }
     } else if peerId.namespace == Namespaces.Peer.CloudChannel {
         if let peer = transaction.getPeer(peerId), let inputChannel = apiInputChannel(peer) {
-            return requestRetryingTransientErrors(network.request(Api.functions.channels.readMessageContents(channel: inputChannel, id: operation.messageIds.map { $0.id })), once: once, logTag: "SynchronizeConsumeMessageContents", describe: { "channels.readMessageContents" })
+            return requestRetryingTransientErrors(network.request(Api.functions.channels.readMessageContents(channel: inputChannel, id: effectiveMessageIds.map { $0.id })), once: once, logTag: "SynchronizeConsumeMessageContents", describe: { "channels.readMessageContents" })
             |> map(Optional.init)
             |> `catch` { _ -> Signal<Api.Bool?, NoError> in
                 return .single(nil)

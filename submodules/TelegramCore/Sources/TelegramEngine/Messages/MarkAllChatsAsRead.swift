@@ -1,3 +1,4 @@
+import AyuCore
 import Foundation
 internal import TelegramApi
 import Postbox
@@ -6,6 +7,7 @@ import MtProtoKit
 
 
 func _internal_markAllChatsAsRead(postbox: Postbox, network: Network, stateManager: AccountStateManager) -> Signal<Void, NoError> {
+    let accountUserId = ayuAccountUserId(stateManager.accountPeerId)
     return network.request(Api.functions.messages.getDialogUnreadMarks(flags: 0, parentPeer: nil))
     |> map(Optional.init)
     |> `catch` { _ -> Signal<[Api.DialogPeer]?, NoError> in
@@ -23,6 +25,9 @@ func _internal_markAllChatsAsRead(postbox: Postbox, network: Network, stateManag
                     case let .dialogPeer(dialogPeerData):
                         let peer = dialogPeerData.peer
                         let peerId = peer.peerId
+                        if !AyuGhostRuntime.shouldSendReadMessages(accountUserId: accountUserId, dialogId: ayuDialogId(peerId), consumeBypass: true) {
+                            continue
+                        }
                         if peerId.namespace == Namespaces.Peer.CloudChannel {
                             if let inputChannel = transaction.getPeer(peerId).flatMap(apiInputChannel) {
                                 signals.append(network.request(Api.functions.channels.readHistory(channel: inputChannel, maxId: Int32.max - 1))

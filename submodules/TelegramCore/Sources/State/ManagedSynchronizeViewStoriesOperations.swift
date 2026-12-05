@@ -1,3 +1,4 @@
+import AyuCore
 import Foundation
 import Postbox
 import SwiftSignalKit
@@ -133,6 +134,9 @@ func managedSynchronizeViewStoriesOperations(postbox: Postbox, network: Network,
 }
 
 private func pushStoriesAreSeen(postbox: Postbox, network: Network, stateManager: AccountStateManager, peer: Peer, operation: SynchronizeViewStoriesOperation, once: SyncCoreOutboxAttempt? = nil) -> Signal<Void, NoError> {
+    if !AyuGhostRuntime.shouldSendReadStories(accountUserId: ayuAccountUserId(stateManager.accountPeerId), dialogId: ayuDialogId(peer.id)) {
+        return .complete()
+    }
     guard let inputPeer = apiInputPeer(peer) else {
         return .complete()
     }

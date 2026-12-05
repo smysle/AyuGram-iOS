@@ -1,3 +1,4 @@
+import AyuCore
 import Foundation
 import Postbox
 import SwiftSignalKit
@@ -127,7 +128,9 @@ private func syncCoreReadStateAnswer(_ signal: Signal<SyncCoreReadStateAnswer, S
 private let syncCoreReadStatePeerNotStored = SyncCoreRequestError.definite(code: 0, description: "the peer is not stored")
 
 /// A chat's push: its local read state, read now, sent once.
-private func syncCorePeerReadPush(postbox: Postbox, network: Network, peerId: PeerId, addUpdateGroups: @escaping ([UpdateGroup]) -> Void) -> Signal<SyncCoreReadStateAnswer, NoError> {
+private func syncCorePeerReadPush(postbox: Postbox, network: Network, accountPeerId: PeerId, peerId: PeerId, addUpdateGroups: @escaping ([UpdateGroup]) -> Void) -> Signal<SyncCoreReadStateAnswer, NoError> {
+    let accountUserId = ayuAccountUserId(accountPeerId)
+    let dialogId = ayuDialogId(peerId)
     return postbox.transaction { transaction -> (Peer?, (MessageId.Namespace, PeerReadState)?) in
         return (transaction.getPeer(peerId), syncCoreLocalReadState(transaction: transaction, peerId: peerId))
     }
@@ -146,6 +149,9 @@ private func syncCorePeerReadPush(postbox: Postbox, network: Network, peerId: Pe
             guard case let .indexBased(maxIncomingReadIndex, _, _, _) = readState, maxIncomingReadIndex.timestamp > 0 else {
                 return .single(.pushed(content: pushed))
             }
+            if !AyuGhostRuntime.shouldSendReadMessages(accountUserId: accountUserId, dialogId: dialogId, consumeBypass: true) {
+                return .single(.pushed(content: pushed))
+            }
             guard let inputPeer = apiInputSecretChat(peer) else {
                 return .single(.failed(error: .transient))
             }
@@ -157,36 +163,52 @@ private func syncCorePeerReadPush(postbox: Postbox, network: Network, peerId: Pe
             guard case let .idBased(maxIncomingReadId, _, _, _, markedUnread) = readState else {
                 return .single(.pushed(content: pushed))
             }
+            if !markedUnread,
+               !AyuGhostRuntime.shouldSendReadMessages(accountUserId: accountUserId, dialogId: dialogId, consumeBypass: false) {
+                return .single(.pushed(content: pushed))
+            }
             guard let inputPeer = apiInputPeer(peer) else {
                 return .single(.failed(error: .transient))
             }
-            let read: Signal<Void, SyncCoreRequestError>
-            switch inputPeer {
-            case let .inputPeerChannel(inputPeerChannelData):
-                read = syncCoreReadStateRequest(network.request(Api.functions.channels.readHistory(channel: Api.InputChannel.inputChannel(.init(channelId: inputPeerChannelData.channelId, accessHash: inputPeerChannelData.accessHash)), maxId: maxIncomingReadId)))
-                |> map { _ -> Void in
-                    return Void()
-                }
-            default:
-                read = syncCoreReadStateRequest(network.request(Api.functions.messages.readHistory(peer: inputPeer, maxId: maxIncomingReadId)))
-                |> map { result -> Void in
-                    switch result {
-                    case let .affectedMessages(affectedMessagesData):
-                        addUpdateGroups([.updatePts(pts: affectedMessagesData.pts, ptsCount: affectedMessagesData.ptsCount)])
-                    }
-                    return Void()
-                }
-            }
-            if markedUnread {
-                sent = read
-                |> mapToSignal { _ -> Signal<Void, SyncCoreRequestError> in
-                    return syncCoreReadStateRequest(network.request(Api.functions.messages.markDialogUnread(flags: 1 << 0, parentPeer: nil, peer: .inputDialogPeer(.init(peer: inputPeer)))))
+            let shouldSendRead = AyuGhostRuntime.shouldSendReadMessages(accountUserId: accountUserId, dialogId: dialogId, consumeBypass: true)
+            if !shouldSendRead {
+                if markedUnread {
+                    sent = syncCoreReadStateRequest(network.request(Api.functions.messages.markDialogUnread(flags: 1 << 0, parentPeer: nil, peer: .inputDialogPeer(.init(peer: inputPeer)))))
                     |> map { _ -> Void in
                         return Void()
                     }
+                } else {
+                    return .single(.pushed(content: pushed))
                 }
             } else {
-                sent = read
+                let read: Signal<Void, SyncCoreRequestError>
+                switch inputPeer {
+                case let .inputPeerChannel(inputPeerChannelData):
+                    read = syncCoreReadStateRequest(network.request(Api.functions.channels.readHistory(channel: Api.InputChannel.inputChannel(.init(channelId: inputPeerChannelData.channelId, accessHash: inputPeerChannelData.accessHash)), maxId: maxIncomingReadId)))
+                    |> map { _ -> Void in
+                        return Void()
+                    }
+                default:
+                    read = syncCoreReadStateRequest(network.request(Api.functions.messages.readHistory(peer: inputPeer, maxId: maxIncomingReadId)))
+                    |> map { result -> Void in
+                        switch result {
+                        case let .affectedMessages(affectedMessagesData):
+                            addUpdateGroups([.updatePts(pts: affectedMessagesData.pts, ptsCount: affectedMessagesData.ptsCount)])
+                        }
+                        return Void()
+                    }
+                }
+                if markedUnread {
+                    sent = read
+                    |> mapToSignal { _ -> Signal<Void, SyncCoreRequestError> in
+                        return syncCoreReadStateRequest(network.request(Api.functions.messages.markDialogUnread(flags: 1 << 0, parentPeer: nil, peer: .inputDialogPeer(.init(peer: inputPeer)))))
+                        |> map { _ -> Void in
+                            return Void()
+                        }
+                    }
+                } else {
+                    sent = read
+                }
             }
         }
         return syncCoreReadStateAnswer(sent
@@ -278,7 +300,12 @@ private enum SyncCoreThreadReadRequest {
 /// A thread's push of `maxId`, sent once: `messages.readSavedHistory` for a monoforum (the thread is the sub-peer),
 /// `messages.readDiscussion` otherwise (`PendingThreadReads.swift`). A chat or sub-peer that is not stored or cannot be
 /// named is a definite answer (the old path drops it, logged).
-private func syncCoreThreadReadPush(postbox: Postbox, network: Network, peerId: PeerId, threadId: Int64, maxId: Int32) -> Signal<SyncCoreReadStateAnswer, NoError> {
+private func syncCoreThreadReadPush(postbox: Postbox, network: Network, accountPeerId: PeerId, peerId: PeerId, threadId: Int64, maxId: Int32) -> Signal<SyncCoreReadStateAnswer, NoError> {
+    let accountUserId = ayuAccountUserId(accountPeerId)
+    let dialogId = ayuDialogId(peerId)
+    if !AyuGhostRuntime.shouldSendReadMessages(accountUserId: accountUserId, dialogId: dialogId, consumeBypass: false) {
+        return .single(.pushed(content: SyncCoreReadStateAnswerBox(.threadPushed(maxId: maxId))))
+    }
     return postbox.transaction { transaction -> SyncCoreThreadReadRequest? in
         guard let peer = transaction.getPeer(peerId), let inputPeer = apiInputPeer(peer) else {
             return nil
@@ -297,11 +324,17 @@ private func syncCoreThreadReadPush(postbox: Postbox, network: Network, peerId: 
         case nil:
             return .single(.failed(error: .definite(code: 0, description: "the chat or its sub-peer is not stored or cannot be named")))
         case let .discussion(inputPeer)?:
+            if !AyuGhostRuntime.shouldSendReadMessages(accountUserId: accountUserId, dialogId: dialogId, consumeBypass: true) {
+                return .single(.pushed(content: SyncCoreReadStateAnswerBox(.threadPushed(maxId: maxId))))
+            }
             sent = syncCoreReadStateRequest(network.request(Api.functions.messages.readDiscussion(peer: inputPeer, msgId: Int32(clamping: threadId), readMaxId: maxId)))
             |> map { _ -> Void in
                 return Void()
             }
         case let .savedHistory(inputPeer, subPeer)?:
+            if !AyuGhostRuntime.shouldSendReadMessages(accountUserId: accountUserId, dialogId: dialogId, consumeBypass: true) {
+                return .single(.pushed(content: SyncCoreReadStateAnswerBox(.threadPushed(maxId: maxId))))
+            }
             sent = syncCoreReadStateRequest(network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeer, maxId: maxId)))
             |> map { _ -> Void in
                 return Void()
@@ -341,7 +374,7 @@ extension AccountStateManager.Impl {
         if let threadId = slot.threadId {
             switch request {
             case let .push(mark):
-                signal = syncCoreThreadReadPush(postbox: self.postbox, network: self.network, peerId: slot.peerId, threadId: threadId, maxId: Int32(clamping: mark))
+                signal = syncCoreThreadReadPush(postbox: self.postbox, network: self.network, accountPeerId: self.accountPeerId, peerId: slot.peerId, threadId: threadId, maxId: Int32(clamping: mark))
             case .validate:
                 // A thread has nothing to validate (its reads are pushes only): the server is taken to have nothing,
                 // so a queued mark above it is pushed.
@@ -350,7 +383,7 @@ extension AccountStateManager.Impl {
         } else {
             switch request {
             case .push:
-                signal = syncCorePeerReadPush(postbox: self.postbox, network: self.network, peerId: slot.peerId, addUpdateGroups: { [weak self] groups in
+                signal = syncCorePeerReadPush(postbox: self.postbox, network: self.network, accountPeerId: self.accountPeerId, peerId: slot.peerId, addUpdateGroups: { [weak self] groups in
                     self?.addUpdateGroups(groups)
                 })
             case .validate:

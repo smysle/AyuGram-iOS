@@ -1057,6 +1057,12 @@ func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId,
             
             switch message {
                 case let .message(text, requestedAttributes, inlineStickers, mediaReference, threadId, replyToMessageId, replyToStoryId, localGroupingKey, _, _):
+                    let effectiveRequestedAttributes = ayuApplyGhostOutgoingAttributes(
+                        requestedAttributes,
+                        accountPeerId: account.peerId,
+                        peerId: peerId,
+                        currentGlobalTime: Int32(account.network.context.globalTime())
+                    )
                     for (_, file) in inlineStickers {
                         transaction.storeMediaIfNotPresent(media: file)
                     }
@@ -1080,7 +1086,7 @@ func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId,
                         }
                     } else if let cachedData = transaction.getPeerCachedData(peerId: peer.id), !disableAutoremove {
                         var isScheduled = false
-                        for attribute in requestedAttributes {
+                        for attribute in effectiveRequestedAttributes {
                             if let _ = attribute as? OutgoingScheduleInfoMessageAttribute {
                                 isScheduled = true
                             }
@@ -1108,7 +1114,7 @@ func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId,
                         }
                     }
                     
-                    attributes.append(contentsOf: outgoingMessageAttributes(requestedAttributes: requestedAttributes, isSecretChat: peer is TelegramSecretChat, peerAutoremoveTimeout: peerAutoremoveTimeout))
+                    attributes.append(contentsOf: outgoingMessageAttributes(requestedAttributes: effectiveRequestedAttributes, isSecretChat: peer is TelegramSecretChat, peerAutoremoveTimeout: peerAutoremoveTimeout))
 
                     if let replyToMessageId = replyToMessageId {
                         var threadMessageId: MessageId?
@@ -1308,6 +1314,12 @@ func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId,
                     
                     storeMessages.append(StoreMessage(peerId: peerId, namespace: messageNamespace, customStableId: nil, globallyUniqueId: randomId, groupingKey: localGroupingKey, threadId: threadId, timestamp: effectiveTimestamp, flags: flags, tags: tags, globalTags: globalTags, localTags: localTags, forwardInfo: nil, authorId: authorId, text: text, attributes: attributes, media: mediaList))
                 case let .forward(source, threadId, grouping, requestedAttributes, _):
+                    let effectiveRequestedAttributes = ayuApplyGhostOutgoingAttributes(
+                        requestedAttributes,
+                        accountPeerId: account.peerId,
+                        peerId: peerId,
+                        currentGlobalTime: Int32(account.network.context.globalTime())
+                    )
                     let sourceMessage = transaction.getMessage(source)
                     if let sourceMessage = sourceMessage, let author = sourceMessage.author ?? sourceMessage.peers[sourceMessage.id.peerId] {
                         var messageText = sourceMessage.text
@@ -1328,6 +1340,14 @@ func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId,
                                 if let _ = attribute as? OutgoingScheduleInfoMessageAttribute {
                                     isScheduled = true
                                     break
+                                }
+                            }
+                            if !isScheduled {
+                                for attribute in effectiveRequestedAttributes {
+                                    if let _ = attribute as? OutgoingScheduleInfoMessageAttribute {
+                                        isScheduled = true
+                                        break
+                                    }
                                 }
                             }
                             
@@ -1386,7 +1406,7 @@ func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId,
                                 attributes.append(SourceReferenceMessageAttribute(messageId: sourceId))
                             }
                             
-                            attributes.append(contentsOf: forwardedMessageAttributes(requestedAttributes: requestedAttributes, sourceAttributes: sourceMessage.attributes, forwardedMessageIds: forwardedMessageIds))
+                            attributes.append(contentsOf: forwardedMessageAttributes(requestedAttributes: effectiveRequestedAttributes, sourceAttributes: sourceMessage.attributes, forwardedMessageIds: forwardedMessageIds))
 
                             let ephemeralParams = ephemeralForwardParams(sourceMessage)
                             let ephemeralBotPeerId = ephemeralParams?.botPeerId
@@ -1474,6 +1494,14 @@ func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId,
                             // attributes are not necessarily the forward's own: a reply that quotes another chat's
                             // message becomes a forward carrying the reply's attributes.
                             attributes.append(contentsOf: filterMessageAttributesForOutgoingMessage(forwardCopyRequestedAttributes(sourceAttributes: sourceMessage.attributes, forwardAttributes: [], hidesCaption: hidesCaption)))
+                            if !requestedAttributes.contains(where: { $0 is NotificationInfoMessageAttribute }) {
+                                attributes = ayuApplyGhostOutgoingAttributes(
+                                    attributes,
+                                    accountPeerId: account.peerId,
+                                    peerId: peerId,
+                                    currentGlobalTime: Int32(account.network.context.globalTime())
+                                )
+                            }
                         }
                                                 
                         var messageNamespace = Namespaces.Message.Local

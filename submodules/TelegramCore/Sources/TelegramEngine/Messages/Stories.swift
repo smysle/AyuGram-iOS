@@ -1,3 +1,4 @@
+import AyuCore
 import Foundation
 import SwiftSignalKit
 import Postbox
@@ -2108,6 +2109,9 @@ func _internal_deleteStories(account: Account, peerId: PeerId, ids: [Int32]) -> 
 }
 
 func _internal_markStoryAsSeen(account: Account, peerId: PeerId, id: Int32, asPinned: Bool) -> Signal<Never, NoError> {
+    if !AyuGhostRuntime.shouldSendReadStories(accountUserId: ayuAccountUserId(account.peerId), dialogId: ayuDialogId(peerId)) {
+        return .complete()
+    }
     if asPinned {
         return account.postbox.transaction { transaction -> Api.InputPeer? in
             return transaction.getPeer(peerId).flatMap(apiInputPeer)

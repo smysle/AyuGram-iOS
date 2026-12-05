@@ -1,3 +1,4 @@
+import AyuCore
 import Foundation
 import Postbox
 internal import TelegramApi
@@ -282,6 +283,8 @@ private func validatePeerReadState(network: Network, postbox: Postbox, stateMana
 }
 
 private func pushPeerReadState(network: Network, postbox: Postbox, stateManager: AccountStateManager, peerId: PeerId, readState: PeerReadState) -> Signal<PeerReadState, PeerReadStateValidationError> {
+    let accountUserId = ayuAccountUserId(stateManager.accountPeerId)
+    let dialogId = ayuDialogId(peerId)
     if peerId.namespace == Namespaces.Peer.SecretChat {
         // Decide whether a request is needed before looking the peer up: inputSecretChat fails
         // with .retry when the peer is not a TelegramSecretChat, which would respin an operation
@@ -294,6 +297,9 @@ private func pushPeerReadState(network: Network, postbox: Postbox, stateManager:
         // bare .Push that no read state change accompanied. Its zero date is not one the
         // server accepts: it answers MAX_DATE_INVALID, and there is nothing to report.
         if maxIncomingReadIndex.timestamp <= 0 {
+            return .single(readState)
+        }
+        if !AyuGhostRuntime.shouldSendReadMessages(accountUserId: accountUserId, dialogId: dialogId, consumeBypass: true) {
             return .single(readState)
         }
         return inputSecretChat(postbox: postbox, peerId: peerId)
@@ -315,6 +321,11 @@ private func pushPeerReadState(network: Network, postbox: Postbox, stateManager:
             |> then(Signal<PeerReadState, PeerReadStateValidationError>.single(readState))
         }
     } else {
+        if case let .idBased(_, _, _, _, markedUnread) = readState,
+           !markedUnread,
+           !AyuGhostRuntime.shouldSendReadMessages(accountUserId: accountUserId, dialogId: dialogId, consumeBypass: false) {
+            return .single(readState)
+        }
         return inputPeer(postbox: postbox, peerId: peerId)
         |> mapToSignal { inputPeer -> Signal<PeerReadState, PeerReadStateValidationError> in
             guard let inputPeer = inputPeer else {
@@ -325,10 +336,19 @@ private func pushPeerReadState(network: Network, postbox: Postbox, stateManager:
                 let (channelId, accessHash) = (inputPeerChannelData.channelId, inputPeerChannelData.accessHash)
                 switch readState {
                 case let .idBased(maxIncomingReadId, _, _, _, markedUnread):
+                    let shouldSendRead = AyuGhostRuntime.shouldSendReadMessages(accountUserId: accountUserId, dialogId: dialogId, consumeBypass: true)
+                    if !shouldSendRead && !markedUnread {
+                        return .single(readState)
+                    }
                     // A transient error is asked again with the backoff; a definite answer ends the push, logged (R-1).
-                    var pushSignal: Signal<Void, NoError> = readStateRequestRetryingTransientErrors(network.request(Api.functions.channels.readHistory(channel: Api.InputChannel.inputChannel(.init(channelId: channelId, accessHash: accessHash)), maxId: maxIncomingReadId)), describe: { "\(peerId): channels.readHistory(\(maxIncomingReadId))" })
-                    |> mapToSignal { _ -> Signal<Void, NoError> in
-                        return .complete()
+                    var pushSignal: Signal<Void, NoError>
+                    if shouldSendRead {
+                        pushSignal = readStateRequestRetryingTransientErrors(network.request(Api.functions.channels.readHistory(channel: Api.InputChannel.inputChannel(.init(channelId: channelId, accessHash: accessHash)), maxId: maxIncomingReadId)), describe: { "\(peerId): channels.readHistory(\(maxIncomingReadId))" })
+                        |> mapToSignal { _ -> Signal<Void, NoError> in
+                            return .complete()
+                        }
+                    } else {
+                        pushSignal = .complete()
                     }
                     if markedUnread {
                         pushSignal = pushSignal
@@ -350,17 +370,26 @@ private func pushPeerReadState(network: Network, postbox: Postbox, stateManager:
             default:
                 switch readState {
                 case let .idBased(maxIncomingReadId, _, _, _, markedUnread):
+                    let shouldSendRead = AyuGhostRuntime.shouldSendReadMessages(accountUserId: accountUserId, dialogId: dialogId, consumeBypass: true)
+                    if !shouldSendRead && !markedUnread {
+                        return .single(readState)
+                    }
                     // A transient error is asked again with the backoff; a definite answer ends the push, logged (R-1).
-                    var pushSignal: Signal<Void, NoError> = readStateRequestRetryingTransientErrors(network.request(Api.functions.messages.readHistory(peer: inputPeer, maxId: maxIncomingReadId)), describe: { "\(peerId): messages.readHistory(\(maxIncomingReadId))" })
-                    |> mapToSignal { result -> Signal<Void, NoError> in
-                        if let result = result {
-                            switch result {
-                                case let .affectedMessages(affectedMessagesData):
-                                    let (pts, ptsCount) = (affectedMessagesData.pts, affectedMessagesData.ptsCount)
-                                    stateManager.addUpdateGroups([.updatePts(pts: pts, ptsCount: ptsCount)])
+                    var pushSignal: Signal<Void, NoError>
+                    if shouldSendRead {
+                        pushSignal = readStateRequestRetryingTransientErrors(network.request(Api.functions.messages.readHistory(peer: inputPeer, maxId: maxIncomingReadId)), describe: { "\(peerId): messages.readHistory(\(maxIncomingReadId))" })
+                        |> mapToSignal { result -> Signal<Void, NoError> in
+                            if let result = result {
+                                switch result {
+                                    case let .affectedMessages(affectedMessagesData):
+                                        let (pts, ptsCount) = (affectedMessagesData.pts, affectedMessagesData.ptsCount)
+                                        stateManager.addUpdateGroups([.updatePts(pts: pts, ptsCount: ptsCount)])
+                                }
                             }
+                            return .complete()
                         }
-                        return .complete()
+                    } else {
+                        pushSignal = .complete()
                     }
 
                     if markedUnread {

@@ -267,6 +267,7 @@ public final class PendingMessageManager {
     private let allTypingDraftsDisposable = MetaDisposable()
     private var forwardSendGateGroups: [PeerAndThreadId: [[(PendingMessageContext, Message, ForwardSourceInfoAttribute)]]] = [:]
     private let beginSendingMessagesDisposables = DisposableSet()
+    private let ayuMarkReadAfterActionDisposables = DisposableSet()
     
     private var newTopicDisposables: [PeerId: Disposable] = [:]
     
@@ -298,6 +299,7 @@ public final class PendingMessageManager {
     
     deinit {
         self.beginSendingMessagesDisposables.dispose()
+        self.ayuMarkReadAfterActionDisposables.dispose()
         for (_, disposable) in self.newTopicDisposables {
             disposable.dispose()
         }
@@ -2250,6 +2252,8 @@ public final class PendingMessageManager {
         }
         
         let queue = self.queue
+        let peerId = message.id.peerId
+        let isQuickReply = message.id.namespace == Namespaces.Message.QuickReplyLocal
         return applyUpdateMessage(postbox: postbox, stateManager: stateManager, message: message, cacheReferenceKey: content.cacheReferenceKey, result: result, accountPeerId: self.accountPeerId, pendingMessageEvent: { [weak self] pendingMessageDelivered in
             queue.async {
                 if let strongSelf = self {
@@ -2261,6 +2265,15 @@ public final class PendingMessageManager {
                 }
             }
         })
+        |> afterCompleted { [weak self] in
+            guard let strongSelf = self else {
+                return
+            }
+            if !isQuickReply {
+                strongSelf.triggerAyuMarkReadAfterAction(peerId: peerId)
+            }
+            AyuOfflinePacketScheduler.shared.scheduleOfflineIfNeeded(accountPeerId: strongSelf.accountPeerId, network: strongSelf.network)
+        }
     }
     
     private func applySentGroupMessages(postbox: Postbox, stateManager: AccountStateManager, messages: [Message], result: Api.Updates) -> Signal<Void, NoError> {
@@ -2293,6 +2306,8 @@ public final class PendingMessageManager {
             }
         }
         let queue = self.queue
+        let peerId = messages.first?.id.peerId
+        let isQuickReply = messages.first?.id.namespace == Namespaces.Message.QuickReplyLocal
         
         return applyUpdateGroupMessages(postbox: postbox, stateManager: stateManager, messages: messages, result: result, pendingMessageEvents: { [weak self] pendingMessagesDelivered in
             queue.async {
@@ -2305,6 +2320,37 @@ public final class PendingMessageManager {
                 }
             }
         })
+        |> afterCompleted { [weak self] in
+            guard let strongSelf = self else {
+                return
+            }
+            if let peerId = peerId, !isQuickReply {
+                strongSelf.triggerAyuMarkReadAfterAction(peerId: peerId)
+            }
+            AyuOfflinePacketScheduler.shared.scheduleOfflineIfNeeded(accountPeerId: strongSelf.accountPeerId, network: strongSelf.network)
+        }
+    }
+    
+    private func triggerAyuMarkReadAfterAction(peerId: PeerId) {
+        guard ayuShouldPerformMarkReadAfterAction(accountPeerId: self.accountPeerId, peerId: peerId) else {
+            return
+        }
+        let disposables = self.ayuMarkReadAfterActionDisposables
+        let entryDisposable = MetaDisposable()
+        disposables.add(entryDisposable)
+        let disposable = ayuPerformMarkReadAfterAction(
+            postbox: self.postbox,
+            network: self.network,
+            accountPeerId: self.accountPeerId,
+            peerId: peerId,
+            stateManager: self.stateManager,
+            onDisposed: { [weak disposables, weak entryDisposable] in
+                if let disposables = disposables, let entryDisposable = entryDisposable {
+                    disposables.remove(entryDisposable)
+                }
+            }
+        )
+        entryDisposable.set(disposable)
     }
     
     public func deliveredMessageEvents(peerId: PeerId) -> Signal<[PeerPendingMessageDelivered], NoError> {
