@@ -326,6 +326,7 @@ func applyStoredMessageConfirmation(transaction: Transaction, accountPeerId: Pee
         }
     }
 
+    AyuHistoryBridge.captureDeletedMessages(transaction: transaction, mediaBox: mediaBox, accountPeerId: accountPeerId, ids: missingIds)
     let deletedIds = deleteStoredMessagesAsReceivedDeletion(transaction: transaction, mediaBox: mediaBox, ids: missingIds)
     if !refreshed.isEmpty {
         updatePeers(transaction: transaction, accountPeerId: accountPeerId, peers: confirmation.peers)
