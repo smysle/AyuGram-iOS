@@ -77,7 +77,15 @@ build-system/ayugram/build_ipa.sh \
 
 ## 5. Verify Artifacts & Optional Release Upload
 
+`build_ipa.sh` automatically runs `verify_sideload_matrix.py` after building and writes `build/artifacts/sideload-matrix-report.json`. To run the 4-target sideload matrix check explicitly (see [`docs/SIDELOAD_MATRIX.md`](SIDELOAD_MATRIX.md)):
+
 ```bash
+python3 build-system/ayugram/verify_sideload_matrix.py \
+  --configuration build-input/ayugram-runtime-configuration.json \
+  --full-ipa build/artifacts/AyuGram-iOS-full.ipa \
+  --minimal-ipa build/artifacts/AyuGram-iOS-minimal.ipa \
+  --json-report build/artifacts/sideload-matrix-report.json
+
 ls -lh build/artifacts/
 shasum -a 256 -c build/artifacts/SHA256SUMS.txt
 ```
@@ -85,6 +93,7 @@ shasum -a 256 -c build/artifacts/SHA256SUMS.txt
 Expected outputs in `build/artifacts/`:
 - `AyuGram-iOS-full.ipa` (plus `.DSYMs.zip` when generated)
 - `AyuGram-iOS-minimal.ipa` (plus `.DSYMs.zip` when generated)
+- `sideload-matrix-report.json`
 - `SHA256SUMS.txt`
 
 To publish a prerelease directly via GitHub CLI (`GH_TOKEN` required):

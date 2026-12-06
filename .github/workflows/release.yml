@@ -99,6 +99,21 @@ jobs:
             --output-dir build/release-artifacts \
             --require-api-credentials
 
+      - name: Verify release IPAs against 4-target sideload matrix
+        run: |
+          VARIANT="${{ inputs.variants || 'both' }}"
+          VERIFY_ARGS=(
+            --configuration build-input/ayugram-runtime-configuration.json
+            --json-report build/release-artifacts/sideload-matrix-report.json
+          )
+          if [[ "${VARIANT}" == "full" || "${VARIANT}" == "both" ]]; then
+            VERIFY_ARGS+=(--full-ipa build/release-artifacts/AyuGram-iOS-full.ipa)
+          fi
+          if [[ "${VARIANT}" == "minimal" || "${VARIANT}" == "both" ]]; then
+            VERIFY_ARGS+=(--minimal-ipa build/release-artifacts/AyuGram-iOS-minimal.ipa)
+          fi
+          python3 build-system/ayugram/verify_sideload_matrix.py "${VERIFY_ARGS[@]}"
+
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -106,6 +121,7 @@ jobs:
           path: |
             build/release-artifacts/AyuGram-iOS-*.ipa
             build/release-artifacts/SHA256SUMS.txt
+            build/release-artifacts/sideload-matrix-report.json
           retention-days: 30
 
       - name: Publish GitHub Release

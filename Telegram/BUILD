@@ -342,6 +342,12 @@ alternate_icon_folders = [
     "Premium",
     "PremiumBlack",
     "PremiumTurbo",
+    "AyuDefault",
+    "AyuDark",
+    "AyuMonochrome",
+    "AyuSunset",
+    "AyuAurora",
+    "AyuMinimal",
 ]
 
 composer_icon_folders = ["Telegram"]

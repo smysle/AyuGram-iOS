@@ -53,12 +53,16 @@ jobs:
             python3 -m json.tool "$f" >/dev/null
           done
 
-      - name: Validate fake codesigning generator and IPA build script
+      - name: Validate fake codesigning generator, sideload matrix, and IPA build script
         run: |
           bash -n build-system/ayugram/build_ipa.sh
           python3 build-system/ayugram/prepare_codesigning.py \
             --configuration build-system/ayugram-configuration.json \
             --output build-input/ci-codesigning
+          python3 build-system/ayugram/verify_sideload_matrix.py \
+            --check-repo \
+            --codesigning-dir build-input/ci-codesigning \
+            --configuration build-system/ayugram-configuration.json
           build-system/ayugram/build_ipa.sh \
             --dry-run \
             --variant both \

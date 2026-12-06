@@ -205,7 +205,25 @@ if [[ "${VARIANT}" == "minimal" || "${VARIANT}" == "both" ]]; then
     build_variant "minimal"
 fi
 
-if [[ "${DRY_RUN}" -eq 0 ]]; then
+VERIFY_CMD=(
+    python3 "${REPO_ROOT}/build-system/ayugram/verify_sideload_matrix.py"
+    --configuration "${RENDERED_CONFIG}"
+    --json-report "${OUTPUT_DIR}/sideload-matrix-report.json"
+)
+if [[ "${VARIANT}" == "full" || "${VARIANT}" == "both" ]]; then
+    VERIFY_CMD+=(--full-ipa "${OUTPUT_DIR}/AyuGram-iOS-full.ipa")
+fi
+if [[ "${VARIANT}" == "minimal" || "${VARIANT}" == "both" ]]; then
+    VERIFY_CMD+=(--minimal-ipa "${OUTPUT_DIR}/AyuGram-iOS-minimal.ipa")
+fi
+
+echo "==> Verifying built IPA(s) against 4-target sideload matrix"
+if [[ "${DRY_RUN}" -eq 1 ]]; then
+    printf '[dry-run] '
+    printf '%q ' "${VERIFY_CMD[@]}"
+    printf '\n'
+else
+    "${VERIFY_CMD[@]}"
     (
         cd "${OUTPUT_DIR}"
         shasum -a 256 AyuGram-iOS-*.ipa > SHA256SUMS.txt
