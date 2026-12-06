@@ -5,7 +5,7 @@ import UIKit
 
 /// Chronological Edit History viewer displaying saved revisions from `AyuHistoryManager`
 /// followed by the current live message text.
-public final class AyuEditHistoryViewController: UITableViewController {
+public final class AyuEditHistoryViewController: UITableViewController, AyuThemeableViewController {
     private static let cellReuseIdentifier = "AyuEditRevisionCell"
     private static let copyAllCellIdentifier = "AyuEditCopyAllCell"
 

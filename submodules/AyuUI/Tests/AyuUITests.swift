@@ -344,4 +344,330 @@ final class AyuUITests: XCTestCase {
         XCTAssertEqual(AyuPreferencesLabels.contextMenuVisibilityTitle(1), "Visible")
         XCTAssertEqual(AyuPreferencesLabels.contextMenuVisibilityTitle(2), "Extended")
     }
+
+    // MARK: - M2: AyuSecretMasker
+
+    func testSecretMaskerNeverLeaksSecrets() {
+        // nil / empty / whitespace
+        XCTAssertEqual(AyuSecretMasker.maskSingleKey(nil), "Not set")
+        XCTAssertEqual(AyuSecretMasker.maskSingleKey(""), "Not set")
+        XCTAssertEqual(AyuSecretMasker.maskSingleKey("  \n\r\t "), "Not set")
+        XCTAssertEqual(AyuSecretMasker.maskDeepLKeyStatus(nil), "Not set")
+        XCTAssertEqual(AyuSecretMasker.maskKeyList(nil as String?), "Not set")
+        XCTAssertEqual(AyuSecretMasker.maskKeyList(" , \n "), "Not set")
+
+        // Short keys (< 8 chars) hide ALL characters
+        for shortSecret in ["x", "1234", "abc1234"] {
+            let masked = AyuSecretMasker.maskSingleKey(shortSecret)
+            XCTAssertEqual(masked, "Configured")
+            XCTAssertFalse(masked.contains(shortSecret))
+            XCTAssertEqual(AyuSecretMasker.maskDeepLKeyStatus(shortSecret), "Configured")
+            XCTAssertEqual(AyuSecretMasker.maskKeyList(shortSecret), "Configured (1 key)")
+        }
+
+        // 8..11 char keys mask leading characters
+        let mediumSecret = "abcd1234"
+        let maskedMedium = AyuSecretMasker.maskSingleKey(mediumSecret)
+        XCTAssertEqual(maskedMedium, "••••1234")
+        XCTAssertFalse(maskedMedium.contains("abcd"))
+        XCTAssertEqual(AyuSecretMasker.maskDeepLKeyStatus(mediumSecret), "Configured (••••1234)")
+
+        // Long keys (>= 12 chars) mask middle
+        let longSecret = "sk-proj-supersecret-1234"
+        let maskedLong = AyuSecretMasker.maskSingleKey(longSecret)
+        XCTAssertEqual(maskedLong, "sk-•••1234")
+        XCTAssertFalse(maskedLong.contains("supersecret"))
+        XCTAssertNotEqual(maskedLong, longSecret)
+        XCTAssertEqual(AyuSecretMasker.maskDeepLKeyStatus(longSecret), "Configured (sk-•••1234)")
+        XCTAssertEqual(AyuSecretMasker.maskKeyList(longSecret), "Configured (sk-•••1234)")
+
+        // Multi-key list deduplicates and displays safe count only
+        let multiRaw = "sk-key-one-aaaa, sk-key-two-bbbb\nsk-key-one-aaaa"
+        let maskedMulti = AyuSecretMasker.maskKeyList(multiRaw)
+        XCTAssertEqual(maskedMulti, "Configured (2 keys)")
+        XCTAssertFalse(maskedMulti.contains("sk-key-one"))
+        XCTAssertFalse(maskedMulti.contains("sk-key-two"))
+    }
+
+    // MARK: - M2: AyuFilterPresentationBuilder
+
+    func testFilterSummaryAndRowPresentation() {
+        let id1 = Data(repeating: 0x11, count: 16)
+        let id2 = Data(repeating: 0x22, count: 16)
+        let id3 = Data(repeating: 0x33, count: 16)
+
+        let globalActive = AyuRegexFilter(
+            id: id1,
+            text: "promo|spam",
+            enabled: true,
+            reversed: true,
+            caseInsensitive: true,
+            dialogId: nil
+        )
+        let globalDisabled = AyuRegexFilter(
+            id: id2,
+            text: "ExactCase",
+            enabled: false,
+            reversed: false,
+            caseInsensitive: false,
+            dialogId: nil
+        )
+        let chatFilter = AyuRegexFilter(
+            id: id3,
+            text: "airdrop",
+            enabled: true,
+            reversed: false,
+            caseInsensitive: true,
+            dialogId: -10042
+        )
+
+        var config = AyuConfiguration()
+        config.filtersEnabled = true
+        config.shadowBanIds = [12345, -98765]
+
+        let summary = AyuFilterPresentationBuilder.buildSummary(
+            filters: [globalActive, globalDisabled, chatFilter],
+            configuration: config
+        )
+        XCTAssertEqual(summary.totalFilterCount, 3)
+        XCTAssertEqual(summary.globalFilterCount, 2)
+        XCTAssertEqual(summary.dialogFilterCount, 1)
+        XCTAssertEqual(summary.enabledFilterCount, 2)
+        XCTAssertEqual(summary.shadowBanCount, 2)
+        XCTAssertTrue(summary.filtersEnabled)
+        XCTAssertEqual(summary.activeFiltersBadge, "2 active")
+        XCTAssertEqual(summary.shadowBanBadge, "2 peers")
+        XCTAssertEqual(summary.detailText, "2 global • 1 per-chat • 2 enabled")
+
+        config.shadowBanIds = [12345]
+        let singleShadow = AyuFilterPresentationBuilder.buildSummary(filters: [], configuration: config)
+        XCTAssertEqual(singleShadow.shadowBanBadge, "1 peer")
+
+        let row1 = AyuFilterPresentationBuilder.buildRow(for: globalActive)
+        XCTAssertEqual(row1.scopeLabel, "Global")
+        XCTAssertEqual(row1.flagsBadge, "Case-insensitive • Reversed")
+        XCTAssertFalse(row1.isExcludedForCurrentDialog)
+        XCTAssertEqual(row1.canonicalId, globalActive.canonicalId)
+
+        let row1Excluded = AyuFilterPresentationBuilder.buildRow(
+            for: globalActive,
+            excludedFilterIds: [id1]
+        )
+        XCTAssertTrue(row1Excluded.isExcludedForCurrentDialog)
+        XCTAssertTrue(row1Excluded.flagsBadge.contains("Excluded"))
+
+        let row2 = AyuFilterPresentationBuilder.buildRow(for: globalDisabled)
+        XCTAssertEqual(row2.flagsBadge, "Case-sensitive • Disabled")
+
+        let row3 = AyuFilterPresentationBuilder.buildRow(for: chatFilter)
+        XCTAssertEqual(row3.scopeLabel, "Chat -10042")
+        XCTAssertEqual(row3.flagsBadge, "Case-insensitive")
+
+        let shadowRows = AyuFilterPresentationBuilder.buildShadowBanRows(ids: [777, -888])
+        XCTAssertEqual(shadowRows.count, 2)
+        XCTAssertEqual(shadowRows[0].formattedId, "777")
+        XCTAssertEqual(shadowRows[0].kindLabel, "User")
+        XCTAssertEqual(shadowRows[1].formattedId, "-888")
+        XCTAssertEqual(shadowRows[1].kindLabel, "Channel")
+    }
+
+    func testFilterLiveRegexTester() {
+        // Invalid & empty patterns
+        let invalid = AyuFilterPresentationBuilder.testPattern("[unclosed", against: "hello")
+        XCTAssertFalse(invalid.isValidPattern)
+        XCTAssertFalse(invalid.willHide)
+        XCTAssertTrue(invalid.statusText.hasPrefix("Invalid regex:"))
+
+        let empty = AyuFilterPresentationBuilder.testPattern("", against: "hello")
+        XCTAssertFalse(empty.isValidPattern)
+        XCTAssertFalse(empty.willHide)
+
+        // Normal case-insensitive match -> hides message
+        let matched = AyuFilterPresentationBuilder.testPattern(
+            "promo",
+            against: "Big PROMO today",
+            caseInsensitive: true,
+            reversed: false
+        )
+        XCTAssertEqual(matched, .matched(willHide: true))
+        XCTAssertTrue(matched.willHide)
+        XCTAssertTrue(matched.statusText.contains("hidden"))
+
+        // Case-sensitive mismatch -> keeps message
+        let caseMismatch = AyuFilterPresentationBuilder.testPattern(
+            "promo",
+            against: "Big PROMO today",
+            caseInsensitive: false,
+            reversed: false
+        )
+        XCTAssertEqual(caseMismatch, .notMatched(willHide: false))
+        XCTAssertFalse(caseMismatch.willHide)
+        XCTAssertTrue(caseMismatch.statusText.contains("kept"))
+
+        // Reversed match -> keeps message
+        let reversedMatch = AyuFilterPresentationBuilder.testPattern(
+            "important",
+            against: "Important update",
+            caseInsensitive: true,
+            reversed: true
+        )
+        XCTAssertEqual(reversedMatch, .matched(willHide: false))
+        XCTAssertFalse(reversedMatch.willHide)
+        XCTAssertTrue(reversedMatch.statusText.contains("Reversed"))
+
+        // Reversed non-match -> hides message
+        let reversedNoMatch = AyuFilterPresentationBuilder.testPattern(
+            "important",
+            against: "Random chatter",
+            caseInsensitive: true,
+            reversed: true
+        )
+        XCTAssertEqual(reversedNoMatch, .notMatched(willHide: true))
+        XCTAssertTrue(reversedNoMatch.willHide)
+        XCTAssertTrue(reversedNoMatch.statusText.contains("hidden"))
+    }
+
+    // MARK: - M2: AyuTranslatorSettingsPresentation & AyuTranslatorLabels
+
+    func testTranslatorLabelsAndUrlSuggestions() {
+        XCTAssertEqual(AyuTranslatorLabels.providerTitle(.telegram), "Telegram (Default)")
+        XCTAssertEqual(AyuTranslatorLabels.providerTitle(.google), "Google Translate")
+        XCTAssertEqual(AyuTranslatorLabels.providerTitle(.yandex), "Yandex Translate")
+        XCTAssertEqual(AyuTranslatorLabels.providerTitle(.native), "Apple Translate (Native)")
+        XCTAssertEqual(AyuTranslatorLabels.providerTitle(.deepl), "DeepL")
+        XCTAssertEqual(AyuTranslatorLabels.providerTitle(.llm), "LLM (AI)")
+        XCTAssertEqual(AyuTranslatorLabels.providerTitle("unknown"), "Telegram (Default)")
+
+        XCTAssertEqual(AyuTranslatorLabels.deepLModeTitle("free"), "Free API")
+        XCTAssertEqual(AyuTranslatorLabels.deepLModeTitle("pro"), "Pro API")
+        XCTAssertEqual(AyuTranslatorLabels.deepLModeTitle("deeplx"), "DeepLX Custom")
+
+        XCTAssertEqual(AyuTranslatorLabels.deepLFormalityTitle("default"), "Default")
+        XCTAssertEqual(AyuTranslatorLabels.deepLFormalityTitle("more"), "More Formal")
+        XCTAssertEqual(AyuTranslatorLabels.deepLFormalityTitle("less"), "Less Formal")
+
+        XCTAssertEqual(AyuTranslatorLabels.llmApiFormatTitle("openai_chat"), "OpenAI Chat Completions")
+        XCTAssertEqual(AyuTranslatorLabels.llmApiFormatTitle("openai_responses"), "OpenAI Responses")
+        XCTAssertEqual(AyuTranslatorLabels.llmApiFormatTitle("anthropic"), "Anthropic Messages")
+        XCTAssertEqual(AyuTranslatorLabels.llmApiFormatTitle("custom"), "Custom Endpoint")
+
+        // Base URL auto-suggestions
+        XCTAssertEqual(
+            AyuTranslatorLabels.suggestedLlmBaseUrl(
+                forFormat: "anthropic",
+                currentUrl: "https://api.openai.com/v1/"
+            ),
+            "https://api.anthropic.com/v1"
+        )
+        XCTAssertEqual(
+            AyuTranslatorLabels.suggestedLlmBaseUrl(
+                forFormat: "openai_chat",
+                currentUrl: "https://api.anthropic.com/v1"
+            ),
+            "https://api.openai.com/v1"
+        )
+        XCTAssertEqual(
+            AyuTranslatorLabels.suggestedLlmBaseUrl(
+                forFormat: "openai_responses",
+                currentUrl: ""
+            ),
+            "https://api.openai.com/v1"
+        )
+        XCTAssertNil(
+            AyuTranslatorLabels.suggestedLlmBaseUrl(
+                forFormat: "anthropic",
+                currentUrl: "https://openrouter.ai/api/v1"
+            )
+        )
+    }
+
+    func testTranslatorSettingsPresentationMasksSecrets() {
+        var config = AyuConfiguration()
+        config.translationProvider = "llm"
+        config.keepOriginalAfterTranslation = true
+        config.deepLMode = "pro"
+        config.deepLFormality = "more"
+        config.llmApiFormat = "anthropic"
+        config.llmApiUrl = "https://api.anthropic.com/v1"
+        config.llmModel = "claude-3-5-haiku-latest"
+        config.llmTemperature = 0.7
+        config.llmSystemPrompt = "Translate naturally into casual conversational tone without losing technical terms."
+        config.llmUseContext = true
+
+        let deepLSecret = "dl-secret-token-9876:fx"
+        let llmSecrets = "sk-ant-first-secret-1111\nsk-ant-second-secret-2222"
+
+        let presentation = AyuTranslatorSettingsPresentation.make(
+            configuration: config,
+            deepLApiKey: deepLSecret,
+            llmApiKeysRaw: llmSecrets
+        )
+        XCTAssertEqual(presentation.provider, .llm)
+        XCTAssertEqual(presentation.providerTitle, "LLM (AI)")
+        XCTAssertTrue(presentation.isCustomHttpProvider)
+        XCTAssertTrue(presentation.keepOriginalAfterTranslation)
+        XCTAssertEqual(presentation.deepLModeTitle, "Pro API")
+        XCTAssertEqual(presentation.deepLFormalityTitle, "More Formal")
+        XCTAssertEqual(presentation.deepLApiKeyStatus, "Configured (dl-•••6:fx)")
+        XCTAssertFalse(presentation.deepLApiKeyStatus.contains("secret-token"))
+        XCTAssertEqual(presentation.llmApiFormatTitle, "Anthropic Messages")
+        XCTAssertEqual(presentation.llmTemperatureText, "0.7")
+        XCTAssertTrue(presentation.llmSystemPromptPreview.hasSuffix("…"))
+        XCTAssertTrue(presentation.llmUseContext)
+        XCTAssertEqual(presentation.llmApiKeyCount, 2)
+        XCTAssertEqual(presentation.llmApiKeysStatus, "Configured (2 keys)")
+        XCTAssertFalse(presentation.llmApiKeysStatus.contains("sk-ant"))
+    }
+
+    // MARK: - M2: AyuUrlHygienePresentationBuilder
+
+    func testUrlHygieneSummaryAndLiveTester() {
+        var config = AyuConfiguration()
+        let defaultSummary = AyuUrlHygienePresentationBuilder.buildSummary(configuration: config)
+        XCTAssertEqual(defaultSummary.totalRulesCount, AyuConfiguration.defaultLinkPreviewRules.count)
+        XCTAssertEqual(defaultSummary.enabledRulesCount, AyuConfiguration.defaultLinkPreviewRules.count)
+        XCTAssertEqual(defaultSummary.activeRulesBadge, "\(defaultSummary.enabledRulesCount)/\(defaultSummary.totalRulesCount) active")
+
+        config.linkPreviewRules = [
+            AyuLinkPreviewRule(match: "x.com", replacement: "fixupx.com", isRegex: false, enabled: true),
+            AyuLinkPreviewRule(match: "reddit.com", replacement: "vxreddit.com", isRegex: false, enabled: false),
+            AyuLinkPreviewRule(match: "tiktok.com", replacement: "kktiktok.com", isRegex: false, enabled: true),
+        ]
+        let customSummary = AyuUrlHygienePresentationBuilder.buildSummary(configuration: config)
+        XCTAssertEqual(customSummary.enabledRulesCount, 2)
+        XCTAssertEqual(customSummary.totalRulesCount, 3)
+        XCTAssertEqual(customSummary.activeRulesBadge, "2/3 active")
+
+        // Tracking stripping
+        let trackingResult = AyuUrlHygienePresentationBuilder.testUrl(
+            "https://example.com/article?utm_source=telegram&fbclid=xyz123&page=2",
+            configuration: config
+        )
+        XCTAssertFalse(trackingResult.isUnsafeExternal)
+        XCTAssertTrue(trackingResult.didStripTracking)
+        XCTAssertEqual(trackingResult.strippedUrl, "https://example.com/article?page=2")
+        XCTAssertFalse(trackingResult.didRewritePreview)
+        XCTAssertEqual(trackingResult.rewrittenPreviewUrl, "https://example.com/article?page=2")
+
+        // X/Twitter tracking + preview rewrite
+        let twitterResult = AyuUrlHygienePresentationBuilder.testUrl(
+            "https://x.com/ayugram/status/123456?s=20&t=AbCd_1234",
+            configuration: config
+        )
+        XCTAssertFalse(twitterResult.isUnsafeExternal)
+        XCTAssertTrue(twitterResult.didStripTracking)
+        XCTAssertEqual(twitterResult.strippedUrl, "https://x.com/ayugram/status/123456")
+        XCTAssertTrue(twitterResult.didRewritePreview)
+        XCTAssertEqual(twitterResult.rewrittenPreviewUrl, "https://fixupx.com/ayugram/status/123456")
+
+        // Unsafe external scheme detection
+        let unsafeResult = AyuUrlHygienePresentationBuilder.testUrl(
+            "javascript:alert(1)",
+            configuration: config
+        )
+        XCTAssertTrue(unsafeResult.isUnsafeExternal)
+        XCTAssertFalse(unsafeResult.didStripTracking)
+        XCTAssertFalse(unsafeResult.didRewritePreview)
+        XCTAssertTrue(unsafeResult.summaryLines.first?.contains("Blocked") == true)
+    }
 }

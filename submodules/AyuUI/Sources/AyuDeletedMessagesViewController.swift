@@ -7,7 +7,7 @@ import UIKit
 /// - When `dialogId == nil`, lists all dialogs with archived deleted message counts and drills down.
 /// - When `dialogId != nil`, lists saved deleted messages for that dialog with tap-to-copy,
 ///   archived media badges, swipe-to-delete, and a Clear Dialog action.
-public final class AyuDeletedMessagesViewController: UITableViewController {
+public final class AyuDeletedMessagesViewController: UITableViewController, AyuThemeableViewController {
     private static let dialogCellIdentifier = "AyuDeletedDialogCell"
     private static let messageCellIdentifier = "AyuDeletedMessageCell"
     private static let clearActionCellIdentifier = "AyuDeletedClearActionCell"

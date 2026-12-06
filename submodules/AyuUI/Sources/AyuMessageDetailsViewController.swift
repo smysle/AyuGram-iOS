@@ -3,7 +3,7 @@ import Foundation
 import UIKit
 
 /// Nagram-inspired Tap-to-Copy Message Details inspector sheet.
-public final class AyuMessageDetailsViewController: UITableViewController {
+public final class AyuMessageDetailsViewController: UITableViewController, AyuThemeableViewController {
     private static let cellReuseIdentifier = "AyuMessageDetailCell"
     private static let copyAllCellReuseIdentifier = "AyuMessageDetailCopyAllCell"
 

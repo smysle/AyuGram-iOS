@@ -8,12 +8,17 @@ import UIKit
 /// - Expandable Master Ghost Mode switch with live `X/5` badge and 5 lockable core sub-flags
 /// - Live Message Marks preview card for Anti-Delete & Edit History
 /// - Per-chat-type Media Archival toggles, live SQLCipher + Media size readout, and Deleted Archive browser
-/// - Chat & Inspector controls (Message Seconds, Peer ID Format, Context Menu visibility)
-/// - Diff-only v1 JSON Backup Export / Import (with 10-key secret stripping) & Reset
-public final class AyuPreferencesViewController: UITableViewController {
+/// - Regex Filters, Shadow Ban, Blocked User & Zalgo filtering management
+/// - Multi-provider Translator & URL Hygiene / Link Preview Rules configuration
+/// - Chat & Inspector controls (Force Copy, Message Seconds, Peer ID Format, Context Menu visibility)
+/// - Diff-only v1 Settings JSON Backup, v2 Filters JSON Backup Export / Import & Reset
+public final class AyuPreferencesViewController: UITableViewController, AyuThemeableViewController {
     private enum Section: Int, CaseIterable {
         case ghostMode
         case antiDeleteAndHistory
+        case filtersAndBlocking
+        case translator
+        case urlHygiene
         case chatAndInspector
         case backupAndRestore
 
@@ -23,6 +28,12 @@ public final class AyuPreferencesViewController: UITableViewController {
                 return "Ghost Mode"
             case .antiDeleteAndHistory:
                 return "Anti-Delete & Edit History"
+            case .filtersAndBlocking:
+                return "Filters & Blocking"
+            case .translator:
+                return "Translator"
+            case .urlHygiene:
+                return "URL Hygiene & Link Previews"
             case .chatAndInspector:
                 return "Chat & Inspector"
             case .backupAndRestore:
@@ -36,10 +47,16 @@ public final class AyuPreferencesViewController: UITableViewController {
                 return "Tap the Ghost Mode row to expand all 5 flags. Lock individual flags to preserve them when toggling Master Ghost Mode."
             case .antiDeleteAndHistory:
                 return "Deleted messages and edit revisions are stored locally in an encrypted SQLCipher database isolated from Telegram storage."
+            case .filtersAndBlocking:
+                return "Regex filters, shadow bans, and blocked-peer hiding run locally. When \"Apply Regex in Chats & Groups\" is off, regex filters apply only in broadcast channels."
+            case .translator:
+                return "Configure Google, Yandex, Apple Native, DeepL, or custom LLM providers for message translation."
+            case .urlHygiene:
+                return "Clean tracking query parameters and rewrite social media URLs for richer link previews."
             case .chatAndInspector:
-                return "Controls exact timestamp seconds, Peer ID display format, and Message Details availability in message context menus."
+                return "Controls Force Copy in protected chats, exact timestamp seconds, Peer ID display format, and Message Details availability in message context menus."
             case .backupAndRestore:
-                return "Exports only non-default settings in v1 JSON format and automatically strips all 10 secret keys."
+                return "Settings backup exports only non-default values in v1 JSON and strips all 10 secret keys. Filters backup uses v2 JSON compatible with AyuGram Desktop."
             }
         }
     }
@@ -70,7 +87,28 @@ public final class AyuPreferencesViewController: UITableViewController {
         case browseDeletedArchive
         case clearSavedHistory
 
+        // Filters & Blocking
+        case filtersEnabled
+        case filtersEnabledInChats
+        case hideFromBlocked
+        case hideRepliesToBlocked
+        case filterZalgo
+        case addFilterContextMenu
+        case manageRegexFilters
+        case shadowBanList
+
+        // Translator
+        case translationProvider
+        case keepOriginalAfterTranslation
+
+        // URL Hygiene
+        case stripUrlTrackingParams
+        case improveLinkPreviews
+        case disableOpenLinkWarning
+        case linkPreviewRulesAndTester
+
         // Chat & Inspector
+        case forceCopy
         case showMessageSeconds
         case peerIdFormat
         case messageDetailsContextMenu
@@ -78,6 +116,8 @@ public final class AyuPreferencesViewController: UITableViewController {
         // Backup & Restore
         case exportBackup
         case importBackup
+        case exportFiltersBackup
+        case importFiltersBackup
         case resetSettings
     }
 
@@ -98,10 +138,13 @@ public final class AyuPreferencesViewController: UITableViewController {
     private var ghostSummary: AyuGhostSummaryPresentation
     private var marksPreview: AyuMarksPreviewPresentation
     private var storageStats: AyuStorageStatsPresentation
+    private var filterSummary: AyuFilterSummaryPresentation
+    private var urlHygieneSummary: AyuUrlHygieneSummaryPresentation
     private var isGhostFlagsExpanded: Bool = false
 
     private nonisolated(unsafe) var settingsObserver: NSObjectProtocol?
     private nonisolated(unsafe) var historyObserver: NSObjectProtocol?
+    private nonisolated(unsafe) var filterObserver: NSObjectProtocol?
 
     public init(
         accountUserId: String,
@@ -121,6 +164,11 @@ public final class AyuPreferencesViewController: UITableViewController {
         )
         self.marksPreview = AyuMarksPreviewPresentation.make(configuration: currentConfig)
         self.storageStats = Self.loadStorageStats(userId: Int64(accountUserId) ?? 0)
+        self.filterSummary = AyuFilterPresentationBuilder.buildSummary(
+            filters: AyuFilterManager.shared.allFilters(),
+            configuration: currentConfig
+        )
+        self.urlHygieneSummary = AyuUrlHygienePresentationBuilder.buildSummary(configuration: currentConfig)
 
         super.init(style: .insetGrouped)
         self.title = "AyuGram Preferences"
@@ -136,6 +184,9 @@ public final class AyuPreferencesViewController: UITableViewController {
             NotificationCenter.default.removeObserver(observer)
         }
         if let observer = self.historyObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        if let observer = self.filterObserver {
             NotificationCenter.default.removeObserver(observer)
         }
     }
@@ -183,6 +234,16 @@ public final class AyuPreferencesViewController: UITableViewController {
             }
         }
 
+        self.filterObserver = NotificationCenter.default.addObserver(
+            forName: AyuFilterManager.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.refreshFromManagers()
+            }
+        }
+
         self.applyThemePalette(self.palette)
         self.refreshFromManagers()
     }
@@ -226,6 +287,11 @@ public final class AyuPreferencesViewController: UITableViewController {
         )
         self.marksPreview = AyuMarksPreviewPresentation.make(configuration: currentConfig)
         self.storageStats = Self.loadStorageStats(userId: self.numericUserId)
+        self.filterSummary = AyuFilterPresentationBuilder.buildSummary(
+            filters: AyuFilterManager.shared.allFilters(),
+            configuration: currentConfig
+        )
+        self.urlHygieneSummary = AyuUrlHygienePresentationBuilder.buildSummary(configuration: currentConfig)
         if self.isViewLoaded {
             self.tableView.reloadData()
         }
@@ -298,8 +364,35 @@ public final class AyuPreferencesViewController: UITableViewController {
                 .clearSavedHistory,
             ]
 
+        case .filtersAndBlocking:
+            return [
+                .filtersEnabled,
+                .filtersEnabledInChats,
+                .hideFromBlocked,
+                .hideRepliesToBlocked,
+                .filterZalgo,
+                .addFilterContextMenu,
+                .manageRegexFilters,
+                .shadowBanList,
+            ]
+
+        case .translator:
+            return [
+                .translationProvider,
+                .keepOriginalAfterTranslation,
+            ]
+
+        case .urlHygiene:
+            return [
+                .stripUrlTrackingParams,
+                .improveLinkPreviews,
+                .disableOpenLinkWarning,
+                .linkPreviewRulesAndTester,
+            ]
+
         case .chatAndInspector:
             return [
+                .forceCopy,
                 .showMessageSeconds,
                 .peerIdFormat,
                 .messageDetailsContextMenu,
@@ -309,6 +402,8 @@ public final class AyuPreferencesViewController: UITableViewController {
             return [
                 .exportBackup,
                 .importBackup,
+                .exportFiltersBackup,
+                .importFiltersBackup,
                 .resetSettings,
             ]
         }
@@ -596,6 +691,163 @@ public final class AyuPreferencesViewController: UITableViewController {
                 isDestructive: true
             )
 
+        case .filtersEnabled:
+            return self.dequeueToggleCell(
+                tableView: tableView,
+                indexPath: indexPath,
+                title: "Enable Filters",
+                subtitle: "Enable regex filters, shadow bans, and blocked-user hiding",
+                isOn: self.configuration.filtersEnabled
+            ) { [weak self] isOn in
+                self?.mutateConfiguration { $0.filtersEnabled = isOn }
+            }
+
+        case .filtersEnabledInChats:
+            return self.dequeueToggleCell(
+                tableView: tableView,
+                indexPath: indexPath,
+                title: "Apply Regex in Chats & Groups",
+                subtitle: "When off, regex patterns apply only in broadcast channels",
+                isOn: self.configuration.filtersEnabledInChats
+            ) { [weak self] isOn in
+                self?.mutateConfiguration { $0.filtersEnabledInChats = isOn }
+            }
+
+        case .hideFromBlocked:
+            return self.dequeueToggleCell(
+                tableView: tableView,
+                indexPath: indexPath,
+                title: "Hide Messages from Blocked Users",
+                subtitle: "Hide messages and forwards authored by blocked peers",
+                isOn: self.configuration.hideFromBlocked
+            ) { [weak self] isOn in
+                self?.mutateConfiguration { $0.hideFromBlocked = isOn }
+            }
+
+        case .hideRepliesToBlocked:
+            return self.dequeueToggleCell(
+                tableView: tableView,
+                indexPath: indexPath,
+                title: "Hide Replies to Blocked Users",
+                subtitle: "Also hide replies directed at blocked or shadow-banned peers",
+                isOn: self.configuration.hideRepliesToBlocked
+            ) { [weak self] isOn in
+                self?.mutateConfiguration { $0.hideRepliesToBlocked = isOn }
+            }
+
+        case .filterZalgo:
+            return self.dequeueToggleCell(
+                tableView: tableView,
+                indexPath: indexPath,
+                title: "Filter Zalgo Text",
+                subtitle: "Strip excessive combining diacritics from incoming messages",
+                isOn: self.configuration.filterZalgo
+            ) { [weak self] isOn in
+                self?.mutateConfiguration { $0.filterZalgo = isOn }
+            }
+
+        case .addFilterContextMenu:
+            return self.dequeueValueCell(
+                tableView: tableView,
+                indexPath: indexPath,
+                title: "Add Filter in Context Menu",
+                value: AyuPreferencesLabels.contextMenuVisibilityTitle(
+                    self.configuration.showAddFilterInContextMenu
+                ),
+                showsDisclosure: true
+            )
+
+        case .manageRegexFilters:
+            return self.dequeueValueCell(
+                tableView: tableView,
+                indexPath: indexPath,
+                title: "Manage Regex Filters",
+                value: self.filterSummary.activeFiltersBadge,
+                showsDisclosure: true
+            )
+
+        case .shadowBanList:
+            return self.dequeueValueCell(
+                tableView: tableView,
+                indexPath: indexPath,
+                title: "Shadow Ban List",
+                value: self.filterSummary.shadowBanBadge,
+                showsDisclosure: true
+            )
+
+        case .translationProvider:
+            return self.dequeueValueCell(
+                tableView: tableView,
+                indexPath: indexPath,
+                title: "Translation Provider",
+                value: AyuTranslatorLabels.providerTitle(self.configuration.translationProvider),
+                showsDisclosure: true
+            )
+
+        case .keepOriginalAfterTranslation:
+            return self.dequeueToggleCell(
+                tableView: tableView,
+                indexPath: indexPath,
+                title: "Keep Original After Translation",
+                subtitle: "Display translated text beneath the original message",
+                isOn: self.configuration.keepOriginalAfterTranslation
+            ) { [weak self] isOn in
+                self?.mutateConfiguration { $0.keepOriginalAfterTranslation = isOn }
+            }
+
+        case .stripUrlTrackingParams:
+            return self.dequeueToggleCell(
+                tableView: tableView,
+                indexPath: indexPath,
+                title: "Strip URL Tracking Params",
+                subtitle: "Remove utm_*, fbclid, si, and similar tracking query parameters",
+                isOn: self.configuration.stripUrlTrackingParams
+            ) { [weak self] isOn in
+                self?.mutateConfiguration { $0.stripUrlTrackingParams = isOn }
+            }
+
+        case .improveLinkPreviews:
+            return self.dequeueToggleCell(
+                tableView: tableView,
+                indexPath: indexPath,
+                title: "Improve Link Previews",
+                subtitle: "Rewrite supported domains (X, TikTok, Reddit, Instagram, Pixiv)",
+                isOn: self.configuration.improveLinkPreviews
+            ) { [weak self] isOn in
+                self?.mutateConfiguration { $0.improveLinkPreviews = isOn }
+            }
+
+        case .disableOpenLinkWarning:
+            return self.dequeueToggleCell(
+                tableView: tableView,
+                indexPath: indexPath,
+                title: "Disable Open Link Warning",
+                subtitle: "Skip external URL confirmation alerts for safe http/https links",
+                isOn: self.configuration.disableOpenLinkWarning
+            ) { [weak self] isOn in
+                self?.mutateConfiguration { $0.disableOpenLinkWarning = isOn }
+            }
+
+        case .linkPreviewRulesAndTester:
+            return self.dequeueValueCell(
+                tableView: tableView,
+                indexPath: indexPath,
+                title: "Link Preview Rules & Tester",
+                value: self.urlHygieneSummary.activeRulesBadge,
+                showsDisclosure: true
+            )
+
+        case .forceCopy:
+            return self.dequeueToggleCell(
+                tableView: tableView,
+                indexPath: indexPath,
+                title: "Force Copy in Protected Chats",
+                subtitle: "Allow copying text and saving media in copy-protected chats",
+                isOn: self.configuration.forceCopy
+            ) { [weak self] isOn in
+                self?.mutateConfiguration { $0.forceCopy = isOn }
+            }
+
         case .showMessageSeconds:
             return self.dequeueToggleCell(
                 tableView: tableView,
@@ -640,6 +892,22 @@ public final class AyuPreferencesViewController: UITableViewController {
                 tableView: tableView,
                 indexPath: indexPath,
                 title: "Import Settings Backup (JSON)",
+                isDestructive: false
+            )
+
+        case .exportFiltersBackup:
+            return self.dequeueActionCell(
+                tableView: tableView,
+                indexPath: indexPath,
+                title: "Export Filters Backup (v2 JSON)",
+                isDestructive: false
+            )
+
+        case .importFiltersBackup:
+            return self.dequeueActionCell(
+                tableView: tableView,
+                indexPath: indexPath,
+                title: "Import Filters Backup (v2 JSON)",
                 isDestructive: false
             )
 
@@ -706,6 +974,29 @@ public final class AyuPreferencesViewController: UITableViewController {
         case .clearSavedHistory:
             self.presentClearHistoryConfirmation()
 
+        case .addFilterContextMenu:
+            self.presentAddFilterContextMenuVisibilityPicker(sourceIndexPath: indexPath)
+
+        case .manageRegexFilters:
+            let filtersVC = AyuFiltersViewController(
+                dialogId: nil,
+                peerTitle: nil,
+                palette: self.palette
+            )
+            AyuM2PresentationHelper.pushOrPresent(filtersVC, from: self, palette: self.palette)
+
+        case .shadowBanList:
+            let shadowBanVC = AyuShadowBanViewController(palette: self.palette)
+            AyuM2PresentationHelper.pushOrPresent(shadowBanVC, from: self, palette: self.palette)
+
+        case .translationProvider:
+            let translatorVC = AyuTranslatorSettingsViewController(palette: self.palette)
+            AyuM2PresentationHelper.pushOrPresent(translatorVC, from: self, palette: self.palette)
+
+        case .linkPreviewRulesAndTester:
+            let urlHygieneVC = AyuLinkPreviewRulesViewController(palette: self.palette)
+            AyuM2PresentationHelper.pushOrPresent(urlHygieneVC, from: self, palette: self.palette)
+
         case .peerIdFormat:
             self.presentPeerIdFormatPicker(sourceIndexPath: indexPath)
 
@@ -718,6 +1009,22 @@ public final class AyuPreferencesViewController: UITableViewController {
         case .importBackup:
             self.presentImportBackupAlert()
 
+        case .exportFiltersBackup:
+            AyuM2FiltersBackupPresenter.exportFiltersBackup(
+                from: self,
+                tableView: tableView,
+                sourceIndexPath: indexPath,
+                palette: self.palette
+            )
+
+        case .importFiltersBackup:
+            AyuM2FiltersBackupPresenter.presentImportFiltersBackupAlert(
+                from: self,
+                palette: self.palette
+            ) { [weak self] in
+                self?.refreshFromManagers()
+            }
+
         case .resetSettings:
             self.presentResetSettingsConfirmation()
 
@@ -725,7 +1032,10 @@ public final class AyuPreferencesViewController: UITableViewController {
              .marksPreview, .saveDeletedMessages, .saveMessagesHistory, .saveForBots,
              .semiTransparentDeleted, .saveMediaPrivateChats, .saveMediaPrivateGroups,
              .saveMediaPublicGroups, .saveMediaPrivateChannels, .saveMediaPublicChannels,
-             .storageReadout, .showMessageSeconds:
+             .storageReadout, .filtersEnabled, .filtersEnabledInChats, .hideFromBlocked,
+             .hideRepliesToBlocked, .filterZalgo, .keepOriginalAfterTranslation,
+             .stripUrlTrackingParams, .improveLinkPreviews, .disableOpenLinkWarning,
+             .forceCopy, .showMessageSeconds:
             break
         }
     }
@@ -882,6 +1192,26 @@ public final class AyuPreferencesViewController: UITableViewController {
                 : AyuPreferencesLabels.contextMenuVisibilityTitle(raw)
             sheet.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
                 self?.mutateConfiguration { $0.showMessageDetailsInContextMenu = raw }
+            })
+        }
+        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        self.configurePopover(for: sheet, sourceIndexPath: sourceIndexPath)
+        self.present(sheet, animated: true)
+    }
+
+    private func presentAddFilterContextMenuVisibilityPicker(sourceIndexPath: IndexPath) {
+        let sheet = UIAlertController(
+            title: "Add Filter in Context Menu",
+            message: "Control when \"Add Filter\" appears in the chat message context menu.",
+            preferredStyle: .actionSheet
+        )
+        for raw in [0, 1, 2] {
+            let isSelected = self.configuration.showAddFilterInContextMenu == raw
+            let title = isSelected
+                ? "✓ \(AyuPreferencesLabels.contextMenuVisibilityTitle(raw))"
+                : AyuPreferencesLabels.contextMenuVisibilityTitle(raw)
+            sheet.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
+                self?.mutateConfiguration { $0.showAddFilterInContextMenu = raw }
             })
         }
         sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
