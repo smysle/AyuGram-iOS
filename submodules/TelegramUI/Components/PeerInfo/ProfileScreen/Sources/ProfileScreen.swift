@@ -19,6 +19,7 @@ import ContextUI
 import UndoUI
 import UIKitRuntimeUtils
 import PeerInfoVisualMediaPaneNode
+import AyuSettings
 
 /// The v2 profile (spec §4): a ComponentFlow screen fed by today's `peerInfoScreenData`. It owns the actions' plumbing
 /// (spec §4.2.3): the environment the handlers act through, the router, and the one menu presenter.
@@ -101,6 +102,8 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
     private var widgetPageTouchLock: MessageWidgetChatLockRecognizer?
     /// The widgets' availability notice (the kill switch, the isolation switch): the page is a live state (design §6.1).
     private var widgetAvailabilityObserver: NSObjectProtocol?
+    private var ayuSettingsObserver: NSObjectProtocol?
+    private var ayuLocalizationObserver: NSObjectProtocol?
     private var lastLayout: ContainerViewLayout?
     /// The initial data's, until the data subscription's first value: the replay of the data init applied.
     private var initialDataReplay: PeerInfoScreenData?
@@ -794,6 +797,12 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
         if let observer = self.widgetAvailabilityObserver {
             NotificationCenter.default.removeObserver(observer)
         }
+        if let observer = self.ayuSettingsObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        if let observer = self.ayuLocalizationObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     /// `animated`: the bar's 0.2 s switch over the expanded photo (slice 2b).
@@ -982,6 +991,22 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
         self.widgetAvailabilityObserver = NotificationCenter.default.addObserver(forName: MessageWidgetAvailability.didChangeNotification, object: nil, queue: .main, using: { [weak self] _ in
             self?.updateWidgetPage()
         })
+        if self.peerId == self.context.account.peerId {
+            self.ayuSettingsObserver = NotificationCenter.default.addObserver(
+                forName: AyuSettingsManager.didChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                self?.relayoutPage()
+            }
+            self.ayuLocalizationObserver = NotificationCenter.default.addObserver(
+                forName: AyuLocalization.didChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                self?.relayoutPage()
+            }
+        }
         self.updateWidgetPage()
     }
 

@@ -4,6 +4,7 @@ import Display
 import SwiftSignalKit
 import TelegramPresentationData
 import AccountContext
+import AyuSettings
 import AyuUI
 
 private func ayuColorHexRGB(_ color: UIColor) -> UInt32 {
@@ -45,24 +46,28 @@ public final class AyuHostViewController: ViewController, UINavigationController
     private let context: AccountContext
     private var presentationData: PresentationData
     private var presentationDataDisposable: Disposable?
-    private let defaultTitle: String
+    private var localizationObserver: NSObjectProtocol?
+    private var defaultTitle: String
+    private let defaultTitleProvider: () -> String
     private let makeRootController: (AyuThemePalette, @escaping () -> Void) -> UIViewController
     private var embeddedNavigationController: UINavigationController?
 
     public init(
         context: AccountContext,
         title: String,
+        defaultTitleProvider: (() -> String)? = nil,
         makeRootController: @escaping (AyuThemePalette, @escaping () -> Void) -> UIViewController
     ) {
         self.context = context
         self.presentationData = context.sharedContext.currentPresentationData.with { $0 }
-        self.defaultTitle = title
+        self.defaultTitleProvider = defaultTitleProvider ?? { title }
+        self.defaultTitle = self.defaultTitleProvider()
         self.makeRootController = makeRootController
 
         super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: self.presentationData))
 
         self.statusBar.statusBarStyle = self.presentationData.theme.rootController.statusBarStyle.style
-        self.title = title
+        self.title = self.defaultTitle
         self.navigationItem.backBarButtonItem = UIBarButtonItem(title: self.presentationData.strings.Common_Back, style: .plain, target: nil, action: nil)
 
         self.scrollToTop = { [weak self] in
@@ -90,10 +95,22 @@ public final class AyuHostViewController: ViewController, UINavigationController
             let previousTheme = strongSelf.presentationData.theme
             let previousStrings = strongSelf.presentationData.strings
             strongSelf.presentationData = presentationData
-            if previousTheme !== presentationData.theme || previousStrings !== presentationData.strings {
-                strongSelf.updateThemeAndStrings()
+            let stringsUpdated = previousStrings !== presentationData.strings
+            if previousTheme !== presentationData.theme || stringsUpdated {
+                strongSelf.updateThemeAndStrings(stringsUpdated: stringsUpdated)
             }
         })
+
+        self.localizationObserver = NotificationCenter.default.addObserver(
+            forName: AyuLocalization.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let strongSelf = self else {
+                return
+            }
+            strongSelf.refreshLocalization()
+        }
     }
 
     required public init(coder aDecoder: NSCoder) {
@@ -102,6 +119,9 @@ public final class AyuHostViewController: ViewController, UINavigationController
 
     deinit {
         self.presentationDataDisposable?.dispose()
+        if let localizationObserver = self.localizationObserver {
+            NotificationCenter.default.removeObserver(localizationObserver)
+        }
     }
 
     override public func loadDisplayNode() {
@@ -212,11 +232,32 @@ public final class AyuHostViewController: ViewController, UINavigationController
         }
     }
 
-    private func updateThemeAndStrings() {
+    private func applyLocalization(to viewController: UIViewController) {
+        if let themeable = viewController as? AyuThemeableViewController {
+            themeable.reloadLocalization()
+        }
+    }
+
+    private func refreshLocalization() {
+        self.defaultTitle = self.defaultTitleProvider()
+        if self.isNodeLoaded, let embeddedNav = self.embeddedNavigationController {
+            for controller in embeddedNav.viewControllers {
+                self.applyLocalization(to: controller)
+            }
+            self.syncNavigationItem(from: embeddedNav.topViewController)
+        } else {
+            self.title = self.defaultTitle
+        }
+    }
+
+    private func updateThemeAndStrings(stringsUpdated: Bool) {
         let theme = self.presentationData.theme
         self.statusBar.statusBarStyle = theme.rootController.statusBarStyle.style
         self.navigationBar?.updatePresentationData(NavigationBarPresentationData(presentationData: self.presentationData), transition: .immediate)
         self.navigationItem.backBarButtonItem = UIBarButtonItem(title: self.presentationData.strings.Common_Back, style: .plain, target: nil, action: nil)
+        if stringsUpdated {
+            self.defaultTitle = self.defaultTitleProvider()
+        }
 
         if self.isNodeLoaded {
             self.displayNode.backgroundColor = theme.list.blocksBackgroundColor
@@ -228,23 +269,38 @@ public final class AyuHostViewController: ViewController, UINavigationController
                 let palette = ayuThemePalette(from: theme)
                 for controller in embeddedNav.viewControllers {
                     self.applyPalette(palette, to: controller)
+                    if stringsUpdated {
+                        self.applyLocalization(to: controller)
+                    }
                 }
                 self.syncNavigationItem(from: embeddedNav.topViewController)
             }
+        } else if stringsUpdated {
+            self.title = self.defaultTitle
         }
     }
 }
 
 public func makeAyuPreferencesController(context: AccountContext) -> ViewController {
     let accountUserId = String(context.account.peerId.id._internalGetInt64Value())
+    let titleProvider: () -> String = {
+        return AyuLocalization.string(.preferencesTitle)
+    }
     return AyuHostViewController(
         context: context,
-        title: "AyuGram Preferences",
+        title: titleProvider(),
+        defaultTitleProvider: titleProvider,
         makeRootController: { palette, _ in
             return AyuPreferencesViewController(
                 accountUserId: accountUserId,
                 palette: palette,
-                onDismiss: nil
+                onDismiss: nil,
+                currentAlternateIconName: {
+                    return context.sharedContext.applicationBindings.getAlternateIconName()
+                },
+                onSelectAppIcon: { iconName, completion in
+                    context.sharedContext.applicationBindings.requestSetAlternateIconName(iconName, completion)
+                }
             )
         }
     )
@@ -258,9 +314,13 @@ public func makeAyuEditHistoryController(
     currentText: String?,
     currentEditDate: Int64?
 ) -> ViewController {
+    let titleProvider: () -> String = {
+        return AyuLocalization.string(.editHistoryTitle)
+    }
     return AyuHostViewController(
         context: context,
-        title: "Edit History",
+        title: titleProvider(),
+        defaultTitleProvider: titleProvider,
         makeRootController: { palette, _ in
             return AyuEditHistoryViewController(
                 userId: userId,
@@ -280,10 +340,18 @@ public func makeAyuDeletedMessagesController(
     dialogId: Int64?,
     peerTitle: String? = nil
 ) -> ViewController {
-    let title = peerTitle.flatMap { $0.isEmpty ? nil : "Deleted · \($0)" } ?? "Deleted Messages"
+    let trimmedPeerTitle = peerTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    let titleProvider: () -> String = {
+        let baseTitle = AyuLocalization.string(.deletedArchiveTitle)
+        if !trimmedPeerTitle.isEmpty {
+            return "\(baseTitle) · \(trimmedPeerTitle)"
+        }
+        return baseTitle
+    }
     return AyuHostViewController(
         context: context,
-        title: title,
+        title: titleProvider(),
+        defaultTitleProvider: titleProvider,
         makeRootController: { palette, _ in
             return AyuDeletedMessagesViewController(
                 userId: userId,
@@ -299,9 +367,13 @@ public func makeAyuMessageDetailsController(
     context: AccountContext,
     payload: AyuMessageDetailsPayload
 ) -> ViewController {
+    let titleProvider: () -> String = {
+        return AyuLocalization.string(.messageDetailsTitle)
+    }
     return AyuHostViewController(
         context: context,
-        title: "Message Details",
+        title: titleProvider(),
+        defaultTitleProvider: titleProvider,
         makeRootController: { palette, _ in
             return AyuMessageDetailsViewController(
                 payload: payload,
@@ -317,15 +389,17 @@ public func makeAyuFiltersController(
     peerTitle: String? = nil
 ) -> ViewController {
     let trimmed = peerTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    let title: String
-    if let dialogId = dialogId {
-        title = trimmed.isEmpty ? "Chat Filters (\(dialogId))" : "\(trimmed) Filters"
-    } else {
-        title = "Regex Filters"
+    let titleProvider: () -> String = {
+        let baseTitle = AyuLocalization.string(.filtersTitle)
+        if let dialogId = dialogId {
+            return trimmed.isEmpty ? "\(baseTitle) (\(dialogId))" : "\(trimmed) · \(baseTitle)"
+        }
+        return baseTitle
     }
     return AyuHostViewController(
         context: context,
-        title: title,
+        title: titleProvider(),
+        defaultTitleProvider: titleProvider,
         makeRootController: { palette, _ in
             return AyuFiltersViewController(
                 dialogId: dialogId,

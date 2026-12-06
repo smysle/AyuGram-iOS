@@ -18,6 +18,8 @@ import ItemListPeerItem
 import ContextUI
 import AsyncDisplayKit
 import EdgeEffect
+import AyuSettings
+import AyuCore
 
 /// The Settings tab's page (Settings v2): the page core's header (My Profile's, with the "+phone • @username" status
 /// line) over the Settings cards, on CoreList's engine. Hosts `ProfilePageCore` as the profile's view does, without tabs,
@@ -83,6 +85,7 @@ final class SettingsScreenComponent: Component {
         private var shownHeaderColorHasLeft = false
         /// Inside the look switch's layout (`runLookSwitch`): the bar's glass and the colours fade with it.
         private var isSwitchingLook = false
+        private var ayuLocalizationObserver: NSObjectProtocol?
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -122,11 +125,21 @@ final class SettingsScreenComponent: Component {
                 }
                 self.controller?.openAccountMenu(id: accountId, sourceView: extracted, gesture: gesture)
             }
+            self.ayuLocalizationObserver = NotificationCenter.default.addObserver(
+                forName: AyuLocalization.didChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                self?.state?.updated(transition: .immediate)
+            }
         }
 
         deinit {
             for disposable in self.botIconDisposables.values {
                 disposable.dispose()
+            }
+            if let ayuLocalizationObserver = self.ayuLocalizationObserver {
+                NotificationCenter.default.removeObserver(ayuLocalizationObserver)
             }
         }
 
@@ -168,6 +181,12 @@ final class SettingsScreenComponent: Component {
         static func statusText(context: AccountContext, peer: EnginePeer?) -> String {
             guard case let .user(user) = peer else {
                 return ""
+            }
+            if AyuStreamerModeRuntime.shouldMaskOwnPhoneNumber() {
+                if let username = user.addressName, !username.isEmpty {
+                    return "@\(username)"
+                }
+                return AyuLocalization.string(.streamerHiddenPhonePlaceholder)
             }
             var parts: [String] = []
             if let phone = user.phone, !phone.isEmpty {

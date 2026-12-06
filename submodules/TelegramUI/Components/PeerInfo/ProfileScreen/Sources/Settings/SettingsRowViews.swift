@@ -15,6 +15,7 @@ import WalletContext
 import NewsFeedSupport
 import DeviceAccess
 import AyuSettings
+import AyuCore
 import AyuUI
 
 /// What a Settings row's tap does (today's `PeerInfoInteraction` calls from `PeerInfoSettingsItems.swift`).
@@ -105,7 +106,8 @@ enum SettingsRowBuilder {
                         if case let .user(user) = data.peer {
                             phone = user.phone ?? ""
                         }
-                        let phoneNumber = formatPhoneNumber(context: context, number: phone)
+                        let formattedPhoneNumber = formatPhoneNumber(context: context, number: phone)
+                        let phoneNumber = AyuStreamerModeRuntime.maskPhoneNumber(formattedPhoneNumber) ?? formattedPhoneNumber
                         let anchor = strings.Settings_CheckPhoneNumberFAQAnchor
                         cardRows.append(notice("phone.notice", title: strings.Settings_CheckPhoneNumberTitle(phoneNumber).string, text: strings.Settings_CheckPhoneNumberText, isWarning: false, linkAction: { link in
                             if case .tap = link {
@@ -151,7 +153,8 @@ enum SettingsRowBuilder {
                     // Today's: a tap switches and a long press opens the account's menu over its chat list (the row's),
                     // the swipe reveals Log Out (the item's).
                     let interaction = accountInteraction(accountContext.account.id)
-                    content.state = ProfileMemberRowContent.State(context: context, presentationData: presentationData, enclosingPeer: peer, member: member, colors: c.colors, isColored: c.isColored, openStories: nil, itemContext: itemContext, badge: badgeCount > 0 ? compactNumericCountString(Int(badgeCount), decimalSeparator: dateTimeFormat.decimalSeparator) : nil, itemInteraction: interaction)
+                    let badgeText: String? = (!AyuStreamerModeRuntime.shouldHideNotificationCounters() && badgeCount > 0) ? compactNumericCountString(Int(badgeCount), decimalSeparator: dateTimeFormat.decimalSeparator) : nil
+                    content.state = ProfileMemberRowContent.State(context: context, presentationData: presentationData, enclosingPeer: peer, member: member, colors: c.colors, isColored: c.isColored, openStories: nil, itemContext: itemContext, badge: badgeText, itemInteraction: interaction)
                     actions[id] = .switchAccount(accountContext.account.id)
                     accountMenus[id] = accountContext.account.id
                     cardRows.append(ProfileInfoCardView.Row(id: id, label: "", value: NSAttributedString(), hasTap: true, hasMenu: true, accessibilityLabel: content.accessibilityText, accessibilityMoreLabel: strings.Common_More, custom: content, separatorInset: 65.0))
@@ -169,13 +172,21 @@ enum SettingsRowBuilder {
                     cardRows.append(ProfileScreenComponent.disclosureRow(id: id, icon: botIcons[bot.peer.id] ?? UIImage(), title: bot.shortName, value: .none, titleBadge: titleBadge, rowsContext: c, contents: &contents))
                 case .myProfile:
                     cardRows.append(disclosure("myProfile", icon: PresentationResourcesSettings.myProfile, title: strings.Settings_MyProfile, destination: .profile))
-                case let .ayuGram(ghostModeActive):
+                case let .ayuGram(ghostModeActive, streamerModeActive):
+                    let ayuSummary = AyuSettingsEntrySummary(
+                        ghostModeActive: ghostModeActive,
+                        streamerModeActive: streamerModeActive
+                    )
+                    let badgeColor = ghostModeActive ? theme.list.itemAccentColor : theme.list.itemDestructiveColor
+                    let titleBadge = ayuSummary.statusBadgeText.map {
+                        ProfileDisclosureRowContent.TitleBadge(text: $0, color: badgeColor)
+                    }
                     cardRows.append(disclosure(
                         "ayuGram",
                         icon: PresentationResourcesSettings.settings,
-                        title: "AyuGram Preferences",
-                        value: ghostModeActive ? .text("Ghost") : .none,
-                        titleBadge: ghostModeActive ? ProfileDisclosureRowContent.TitleBadge(text: "GHOST", color: theme.list.itemAccentColor) : nil,
+                        title: AyuLocalization.string(.preferencesTitle),
+                        value: .none,
+                        titleBadge: titleBadge,
                         destination: .ayuGram
                     ))
                 case let .wallet(showsBalance):
@@ -342,6 +353,7 @@ func settingsFacts(data: PeerInfoScreenData, context: AccountContext) -> Setting
         accountUserId: String(context.account.peerId.id._internalGetInt64Value())
     )
     f.ayuGhostModeActive = ayuSummary.ghostModeActive
+    f.ayuStreamerModeActive = ayuSummary.streamerModeActive
     return f
 }
 

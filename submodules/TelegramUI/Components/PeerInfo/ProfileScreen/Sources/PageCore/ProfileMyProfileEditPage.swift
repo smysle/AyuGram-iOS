@@ -10,6 +10,7 @@ import PeerInfoData
 import ProfileModel
 import ItemListUI
 import PeerNameColorItem
+import AyuCore
 
 /// My Profile's edit page builders (slice 7b), shared by profile v2's My Profile and Settings v2's edit mode (plan 2
 /// Task 5, a move out of `ProfileScreenComponent.View`): the facts the page's sections come from, the comments' texts,
@@ -35,7 +36,8 @@ enum ProfileMyProfileEditPage {
         }
         var phone = ""
         if case let .user(user) = data?.peer, let number = user.phone {
-            phone = formatPhoneNumber(context: context, number: number)
+            let formattedPhone = formatPhoneNumber(context: context, number: number)
+            phone = AyuStreamerModeRuntime.maskPhoneNumber(formattedPhone) ?? formattedPhone
         }
         var username = ""
         if let addressName = data?.peer?.addressName, !addressName.isEmpty {

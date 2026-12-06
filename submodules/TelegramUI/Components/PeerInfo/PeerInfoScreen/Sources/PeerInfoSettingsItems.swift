@@ -16,6 +16,7 @@ import WalletContext
 import NewsFeedSupport
 import PeerInfoData
 import AyuSettings
+import AyuCore
 import AyuUI
 
 enum SettingsSection: Int, CaseIterable {
@@ -93,7 +94,8 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
                 interaction.openSettings(.premiumManagement)
             }))
         } else if settings.suggestPhoneNumberConfirmation, case let .user(peer) = data.peer {
-            let phoneNumber = formatPhoneNumber(context: context, number: peer.phone ?? "")
+            let formattedPhoneNumber = formatPhoneNumber(context: context, number: peer.phone ?? "")
+            let phoneNumber = AyuStreamerModeRuntime.maskPhoneNumber(formattedPhoneNumber) ?? formattedPhoneNumber
             items[.phone]!.append(PeerInfoScreenInfoItem(id: 0, title: presentationData.strings.Settings_CheckPhoneNumberTitle(phoneNumber).string, text: .markdown(presentationData.strings.Settings_CheckPhoneNumberText), linkAction: { link in
                 if case .tap = link {
                     interaction.openFaq(presentationData.strings.Settings_CheckPhoneNumberFAQAnchor)
@@ -123,6 +125,7 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
         }
         
         if !settings.accountsAndPeers.isEmpty {
+            let hideAccountUnreadBadges = AyuStreamerModeRuntime.shouldHideNotificationCounters()
             for (peerAccountContext, peer, badgeCount) in settings.accountsAndPeers {
                 let mappedContext = ItemListPeerItem.Context.custom(ItemListPeerItem.Context.Custom(
                     accountPeerId: peerAccountContext.account.peerId,
@@ -135,7 +138,8 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
                     }
                 ))
                 let member: PeerInfoMember = .account(peer: EngineRenderedPeer(peer: peer))
-                items[.accounts]!.append(PeerInfoScreenMemberItem(id: member.id, context: mappedContext, enclosingPeer: nil, member: member, badge: badgeCount > 0 ? "\(compactNumericCountString(Int(badgeCount), decimalSeparator: presentationData.dateTimeFormat.decimalSeparator))" : nil, isAccount: true, action: { action in
+                let badgeText: String? = (!hideAccountUnreadBadges && badgeCount > 0) ? "\(compactNumericCountString(Int(badgeCount), decimalSeparator: presentationData.dateTimeFormat.decimalSeparator))" : nil
+                items[.accounts]!.append(PeerInfoScreenMemberItem(id: member.id, context: mappedContext, enclosingPeer: nil, member: member, badge: badgeText, isAccount: true, action: { action in
                     switch action {
                     case .open:
                         interaction.switchToAccount(peerAccountContext.account.id)
@@ -162,9 +166,18 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
             configuration: AyuSettingsManager.shared.currentConfiguration,
             accountUserId: String(context.account.peerId.id._internalGetInt64Value())
         )
+        let ayuBadgeLabel: PeerInfoScreenDisclosureItem.Label
+        if let statusBadgeText = ayuSummary.statusBadgeText {
+            let badgeColor = ayuSummary.ghostModeActive
+                ? presentationData.theme.list.itemAccentColor
+                : presentationData.theme.list.itemDestructiveColor
+            ayuBadgeLabel = .titleBadge(statusBadgeText, badgeColor)
+        } else {
+            ayuBadgeLabel = .none
+        }
         items[.ayuGram]!.append(PeerInfoScreenDisclosureItem(
             id: 0,
-            label: ayuSummary.ghostModeActive ? .titleBadge("Ghost", presentationData.theme.list.itemAccentColor) : .none,
+            label: ayuBadgeLabel,
             text: ayuSummary.title,
             icon: PresentationResourcesSettings.settings,
             action: {
@@ -501,7 +514,9 @@ func settingsEditingItems(data: PeerInfoScreenData?, state: PeerInfoState, conte
     }
     
     if case let .user(user) = data.peer {
-        items[.info]!.append(PeerInfoScreenDisclosureItem(id: ItemPhoneNumber, label: .text(user.phone.flatMap({ formatPhoneNumber(context: context, number: $0) }) ?? ""), text: presentationData.strings.Settings_PhoneNumber, icon: PresentationResourcesSettings.recentCalls, action: {
+        let formattedPhone = user.phone.flatMap { formatPhoneNumber(context: context, number: $0) }
+        let displayedPhone = AyuStreamerModeRuntime.maskPhoneNumber(formattedPhone) ?? ""
+        items[.info]!.append(PeerInfoScreenDisclosureItem(id: ItemPhoneNumber, label: .text(displayedPhone), text: presentationData.strings.Settings_PhoneNumber, icon: PresentationResourcesSettings.recentCalls, action: {
             interaction.openSettings(.phoneNumber)
         }))
     }

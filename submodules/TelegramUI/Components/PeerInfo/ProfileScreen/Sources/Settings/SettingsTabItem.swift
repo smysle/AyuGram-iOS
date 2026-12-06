@@ -12,6 +12,8 @@ import ContextUI
 import DeviceAccess
 import PresentationDataUtils
 import SettingsModel
+import AyuSettings
+import AyuCore
 
 /// What the Settings tab's item shows (today's `PeerInfoScreenImpl(isSettings: true)` tab item).
 struct SettingsTabItemValue {
@@ -77,9 +79,20 @@ func settingsTabItemSignal(context: AccountContext, accountsAndPeers: Signal<((A
         return disposables
     }
 
-    let accountTabBarAvatarBadge: Signal<Int32, NoError> = combineLatest(notificationsFromAllAccounts, avatarPeerAndOthersBadge)
-    |> map { notificationsFromAllAccounts, avatarPeerAndOthersBadge -> Int32 in
-        if !notificationsFromAllAccounts {
+    let ayuHideCounters: Signal<Bool, NoError> = Signal { subscriber in
+        subscriber.putNext(AyuStreamerModeRuntime.shouldHideNotificationCounters())
+        let observer = NotificationCenter.default.addObserver(forName: AyuSettingsManager.didChangeNotification, object: nil, queue: nil, using: { _ in
+            subscriber.putNext(AyuStreamerModeRuntime.shouldHideNotificationCounters())
+        })
+        return ActionDisposable {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+    |> distinctUntilChanged
+
+    let accountTabBarAvatarBadge: Signal<Int32, NoError> = combineLatest(notificationsFromAllAccounts, avatarPeerAndOthersBadge, ayuHideCounters)
+    |> map { notificationsFromAllAccounts, avatarPeerAndOthersBadge, ayuHideCounters -> Int32 in
+        if !notificationsFromAllAccounts || ayuHideCounters {
             return 0
         }
         return avatarPeerAndOthersBadge.1 ?? 0

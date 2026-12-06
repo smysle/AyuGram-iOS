@@ -32,6 +32,7 @@ import PeerInfoAvatarListNode
 import PeerAvatarGalleryUI
 import PhoneNumberFormat
 import LensTransition
+import AyuCore
 
 /// The club's night as the page's card colours read it: a box, so the stored colour sampler reads the latest value without
 /// a capture list.
@@ -244,7 +245,10 @@ final class ProfileScreenComponent: Component {
     /// The info card's rows with what each does (`profileRowInteraction`).
     static func infoRows(_ rows: [ProfileInfoRow], rowContext: ProfileRowContext, textContext: RowTextContext, strings: PresentationStrings, colors: ProfileInfoCardView.Colors) -> [(row: ProfileInfoCardView.Row, interaction: ProfileRowInteraction)] {
         return rows.compactMap { row -> (row: ProfileInfoCardView.Row, interaction: ProfileRowInteraction)? in
-            let interaction = profileRowInteraction(row, context: rowContext)
+            var interaction = profileRowInteraction(row, context: rowContext)
+            if case .phone = row, rowContext.isMyProfile, AyuStreamerModeRuntime.shouldMaskOwnPhoneNumber() {
+                interaction = ProfileRowInteraction(tap: .none, menu: [], tip: nil)
+            }
             let label: String
             var rightLabel: String?
             let value: String

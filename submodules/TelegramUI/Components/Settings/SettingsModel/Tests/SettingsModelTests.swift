@@ -173,9 +173,13 @@ final class SettingsModelTests: XCTestCase {
         var f = self.facts()
         XCTAssertTrue(self.rows(f, in: .ayuGram).isEmpty)
         f.showAyuGram = true
-        XCTAssertEqual(self.rows(f, in: .ayuGram), [.ayuGram(ghostModeActive: false)])
+        XCTAssertEqual(self.rows(f, in: .ayuGram), [.ayuGram(ghostModeActive: false, streamerModeActive: false)])
         f.ayuGhostModeActive = true
-        XCTAssertEqual(self.rows(f, in: .ayuGram), [.ayuGram(ghostModeActive: true)])
+        XCTAssertEqual(self.rows(f, in: .ayuGram), [.ayuGram(ghostModeActive: true, streamerModeActive: false)])
+        f.ayuStreamerModeActive = true
+        XCTAssertEqual(self.rows(f, in: .ayuGram), [.ayuGram(ghostModeActive: true, streamerModeActive: true)])
+        f.ayuGhostModeActive = false
+        XCTAssertEqual(self.rows(f, in: .ayuGram), [.ayuGram(ghostModeActive: false, streamerModeActive: true)])
         let sections = settingsSections(f).map(\.section)
         XCTAssertEqual(sections, [.edit, .myProfile, .ayuGram, .shortcuts, .advanced, .payment, .support])
     }

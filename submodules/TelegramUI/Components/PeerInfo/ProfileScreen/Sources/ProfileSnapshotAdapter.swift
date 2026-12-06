@@ -10,6 +10,7 @@ import TranslateUI
 import WalletContext
 import ProfileModel
 import PeerInfoPaneNode
+import AyuCore
 
 extension ProfileRGB {
     /// Reads a `UIColor` through `getRed`, which works for any colour space UIKit can convert to sRGB.
@@ -160,6 +161,17 @@ extension ProfileSnapshot {
             birthday = ProfileBirthday(text: stringForCompactBirthday(value, strings: strings, showAge: true), isToday: hasBirthdayToday(birthday: value))
         }
 
+        let resolvedPhone: String? = user.phone.flatMap { rawPhone -> String? in
+            guard !rawPhone.isEmpty else {
+                return nil
+            }
+            let formattedPhone = formatPhoneNumber(context: context, number: rawPhone)
+            if user.id == context.account.peerId {
+                return AyuStreamerModeRuntime.maskPhoneNumber(formattedPhone) ?? formattedPhone
+            }
+            return formattedPhone
+        }
+
         self.init(
             title: title,
             statusText: statusText,
@@ -174,7 +186,7 @@ extension ProfileSnapshot {
             isFake: user.isFake,
             isScam: user.isScam,
             isBlocked: cachedUserData?.isBlocked ?? false,
-            phone: user.phone.flatMap { $0.isEmpty ? nil : formatPhoneNumber(context: context, number: $0) },
+            phone: resolvedPhone,
             usernames: usernames,
             birthday: birthday,
             about: cachedUserData?.about,

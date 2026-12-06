@@ -2149,7 +2149,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             if hasAyuEditHistory {
                 let currentText = message.text
                 let currentEditDate = ayuEditDate
-                actions.append(.action(ContextMenuActionItem(text: "Edit History", icon: { theme in
+                actions.append(.action(ContextMenuActionItem(text: AyuLocalization.string(.contextMenuEditHistory), icon: { theme in
                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Time"), color: theme.actionSheet.primaryTextColor)
                 }, action: { c, _ in
                     c?.dismiss(completion: {
@@ -2283,7 +2283,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     datacenterId: datacenterId
                 )
 
-                actions.append(.action(ContextMenuActionItem(text: "Message Details", icon: { theme in
+                actions.append(.action(ContextMenuActionItem(text: AyuLocalization.string(.contextMenuMessageDetails), icon: { theme in
                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Info"), color: theme.actionSheet.primaryTextColor)
                 }, action: { c, _ in
                     c?.dismiss(completion: {
@@ -2311,7 +2311,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                 let nameDisplayOrder = chatPresentationInterfaceState.nameDisplayOrder
                 let chatEnginePeer = (message.peers[message.id.peerId] ?? chatPresentationInterfaceState.renderedPeer?.peer).map(EnginePeer.init)
                 let peerTitle = chatEnginePeer?.displayTitle(strings: strings, displayOrder: nameDisplayOrder)
-                actions.append(.action(ContextMenuActionItem(text: "Add Filter", icon: { theme in
+                actions.append(.action(ContextMenuActionItem(text: AyuLocalization.string(.contextMenuAddFilter), icon: { theme in
                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/AddCircle"), color: theme.actionSheet.primaryTextColor)
                 }, action: { c, _ in
                     c?.dismiss(completion: {
@@ -2347,7 +2347,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                 }
                 if let authorDialogId {
                     let isShadowBanned = AyuFilterManager.shared.isShadowBanned(dialogId: authorDialogId)
-                    let shadowBanTitle = isShadowBanned ? "Remove Shadow Ban" : "Shadow Ban Author"
+                    let shadowBanTitle = isShadowBanned ? AyuLocalization.string(.contextMenuUnshadowBan) : AyuLocalization.string(.contextMenuShadowBan)
                     actions.append(.action(ContextMenuActionItem(text: shadowBanTitle, textColor: isShadowBanned ? .primary : .destructive, icon: { theme in
                         let color = isShadowBanned ? theme.actionSheet.primaryTextColor : theme.actionSheet.destructiveActionTextColor
                         return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Restrict"), color: color)
@@ -2355,7 +2355,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                         f(.default)
                         if let nowBanned = try? AyuFilterManager.shared.toggleShadowBan(dialogId: authorDialogId) {
                             let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-                            let toastText = nowBanned ? "Shadow banned" : "Removed from shadow ban"
+                            let toastText = nowBanned ? AyuLocalization.string(.toastShadowBanned) : AyuLocalization.string(.toastUnshadowBanned)
                             Queue.mainQueue().after(0.2) {
                                 controllerInteraction.presentControllerInCurrent(
                                     UndoOverlayController(
@@ -2377,7 +2377,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                 let isShowingFiltered = AyuFilterManager.shared.isShowingFilteredMessages(forDialogId: filterDialogId)
                 let hasHidden = AyuFilterManager.shared.hasHiddenMessages(forDialogId: filterDialogId)
                 if isShowingFiltered || hasHidden {
-                    let toggleTitle = isShowingFiltered ? "Hide Filtered Messages" : "Show Filtered Messages"
+                    let toggleTitle = isShowingFiltered ? AyuLocalization.string(.contextMenuHideFiltered) : AyuLocalization.string(.contextMenuShowFiltered)
                     actions.append(.action(ContextMenuActionItem(text: toggleTitle, icon: { theme in
                         return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Customize"), color: theme.actionSheet.primaryTextColor)
                     }, action: { _, f in

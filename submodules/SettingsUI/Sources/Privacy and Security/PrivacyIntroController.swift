@@ -8,6 +8,8 @@ import TelegramPresentationData
 import AccountContext
 import AppBundle
 import PhoneNumberFormat
+import AyuSettings
+import AyuCore
 
 public enum PrivacyIntroControllerMode {
     case passcode
@@ -50,7 +52,8 @@ public enum PrivacyIntroControllerMode {
             case .twoStepVerification:
                 return strings.TwoStepAuth_AdditionalPassword
             case let .changePhoneNumber(phoneNumber):
-                return formatPhoneNumber(context: context, number: phoneNumber)
+                let formattedPhoneNumber = formatPhoneNumber(context: context, number: phoneNumber)
+                return AyuStreamerModeRuntime.maskPhoneNumber(formattedPhoneNumber) ?? formattedPhoneNumber
         }
     }
     

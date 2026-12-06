@@ -33,6 +33,8 @@ import AttachmentUI
 import MinimizedContainer
 import BrowserUI
 import NewsFeedSupport
+import AyuSettings
+import AyuCore
 
 final class UnauthorizedApplicationContext {
     let sharedContext: SharedAccountContextImpl
@@ -389,7 +391,7 @@ final class AuthorizedApplicationContext {
                                     return false
                                 }
                             })
-                            if !isMuted {
+                            if !isMuted && !AyuStreamerModeRuntime.shouldSuppressInAppNotifications() {
                                 if firstMessage.id.peerId == context.account.peerId, !firstMessage.flags.contains(.WasScheduled) {
                                 } else {
                                     if inAppNotificationSettings.playSounds {
@@ -426,7 +428,7 @@ final class AuthorizedApplicationContext {
                                 }
                             }
                             
-                            if inAppNotificationSettings.displayPreviews {
+                            if inAppNotificationSettings.displayPreviews && !AyuStreamerModeRuntime.shouldSuppressInAppNotifications() {
                                 let presentationData = strongSelf.context.sharedContext.currentPresentationData.with { $0 }
                                 strongSelf.notificationController.enqueue(ChatMessageNotificationItem(context: strongSelf.context, strings: presentationData.strings, dateTimeFormat: presentationData.dateTimeFormat, nameDisplayOrder: presentationData.nameDisplayOrder, messages: messages, threadData: threadData, tapAction: {
                                     if let strongSelf = self {

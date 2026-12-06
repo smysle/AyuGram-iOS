@@ -79,6 +79,7 @@ import ComponentFlow
 import EmojiStatusComponent
 import ChatTitleView
 import AyuSettings
+import AyuCore
 import ForumCreateTopicScreen
 import NotificationExceptionsScreen
 import ChatTimerScreen
@@ -286,6 +287,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     let customStatusPromise = Promise<(PeerInfoStatusData?, PeerInfoStatusData?, CGFloat?)>((nil, nil, nil))
     var customStatusDisposable: Disposable?
     private var ayuSettingsObserver: NSObjectProtocol?
+    private var ayuLocalizationObserver: NSObjectProtocol?
 
     var refreshMessageTagStatsDisposable: Disposable?
     
@@ -2257,7 +2259,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                     return
                 }
                 var actions: [ContextMenuAction] = []
-                if copyPhone, let phone = user.phone, !phone.isEmpty {
+                if copyPhone, !AyuStreamerModeRuntime.shouldMaskOwnPhoneNumber(), let phone = user.phone, !phone.isEmpty {
                     actions.append(ContextMenuAction(content: .text(title: strongSelf.presentationData.strings.Settings_CopyPhoneNumber, accessibilityLabel: strongSelf.presentationData.strings.Settings_CopyPhoneNumber), action: { [weak self] in
                         if let strongSelf = self {
                             UIPasteboard.general.string = formatPhoneNumber(context: strongSelf.context, number: phone)
@@ -2277,6 +2279,10 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                             strongSelf.controller?.present(UndoOverlayController(presentationData: presentationData, content: .copy(text: presentationData.strings.Conversation_UsernameCopied), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
                         }
                     }))
+                }
+                
+                guard !actions.isEmpty else {
+                    return
                 }
                 
                 let contextMenuController = makeContextMenuController(actions: actions)
@@ -2637,9 +2643,21 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             }
         })
 
-        if self.isSettings {
+        if self.isSettings || self.peerId == context.account.peerId {
             self.ayuSettingsObserver = NotificationCenter.default.addObserver(
                 forName: AyuSettingsManager.didChangeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                guard let strongSelf = self else {
+                    return
+                }
+                if let (layout, navigationHeight) = strongSelf.validLayout {
+                    strongSelf.containerLayoutUpdated(layout: layout, navigationHeight: navigationHeight, transition: .immediate)
+                }
+            }
+            self.ayuLocalizationObserver = NotificationCenter.default.addObserver(
+                forName: AyuLocalization.didChangeNotification,
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
@@ -2803,6 +2821,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         self.customStatusDisposable?.dispose()
         if let ayuSettingsObserver = self.ayuSettingsObserver {
             NotificationCenter.default.removeObserver(ayuSettingsObserver)
+        }
+        if let ayuLocalizationObserver = self.ayuLocalizationObserver {
+            NotificationCenter.default.removeObserver(ayuLocalizationObserver)
         }
         self.refreshMessageTagStatsDisposable?.dispose()
         self.forumTopicNotificationExceptionsDisposable?.dispose()
@@ -6897,9 +6918,20 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
                 return disposables
             }
             
-            let accountTabBarAvatarBadge: Signal<Int32, NoError> = combineLatest(notificationsFromAllAccounts, avatarPeerAndOthersBadge)
-            |> map { notificationsFromAllAccounts, avatarPeerAndOthersBadge -> Int32 in
-                if !notificationsFromAllAccounts {
+            let ayuHideCounters: Signal<Bool, NoError> = Signal { subscriber in
+                subscriber.putNext(AyuStreamerModeRuntime.shouldHideNotificationCounters())
+                let observer = NotificationCenter.default.addObserver(forName: AyuSettingsManager.didChangeNotification, object: nil, queue: nil, using: { _ in
+                    subscriber.putNext(AyuStreamerModeRuntime.shouldHideNotificationCounters())
+                })
+                return ActionDisposable {
+                    NotificationCenter.default.removeObserver(observer)
+                }
+            }
+            |> distinctUntilChanged
+            
+            let accountTabBarAvatarBadge: Signal<Int32, NoError> = combineLatest(notificationsFromAllAccounts, avatarPeerAndOthersBadge, ayuHideCounters)
+            |> map { notificationsFromAllAccounts, avatarPeerAndOthersBadge, ayuHideCounters -> Int32 in
+                if !notificationsFromAllAccounts || ayuHideCounters {
                     return 0
                 }
                 return avatarPeerAndOthersBadge.1 ?? 0

@@ -15,6 +15,9 @@ import TooltipUI
 import ChatListUI
 import ChatTitleView
 import AvatarNode
+import UndoUI
+import AyuSettings
+import AyuCore
 
 /// The header's per-location state (design section 4: `ChatListLocationContext` rewritten for v2, from the same
 /// signals): the title with the network status, proxy, lock and emoji status; the buttons (Edit/Done, Compose, the story
@@ -42,6 +45,7 @@ final class ChatListV2HeaderModel {
     var rightButton: NavigationBarComponent.Button?
     var proxyButton: NavigationBarComponent.Button?
     var storyButton: NavigationBarComponent.Button?
+    var ayuGhostButton: NavigationBarComponent.Button?
     private(set) var toolbar: Toolbar?
 
     var rightButtons: [NavigationBarComponent.Button] {
@@ -57,6 +61,9 @@ final class ChatListV2HeaderModel {
         #endif
         if let proxyButton = self.proxyButton {
             result.append(proxyButton)
+        }
+        if let ayuGhostButton = self.ayuGhostButton {
+            result.append(ayuGhostButton)
         }
         return result
     }
@@ -168,6 +175,10 @@ final class ChatListV2HeaderModel {
             }
         }
 
+        let ayuQuickToggle = ayuChatListHeaderQuickToggleSignal(
+            accountUserId: String(context.account.peerId.id._internalGetInt64Value())
+        )
+
         switch location {
         case .chatList:
             if !hideNetworkActivityStatus {
@@ -179,8 +190,9 @@ final class ChatListV2HeaderModel {
                     isReorderingTabs,
                     peerStatus,
                     presentationDataSignal,
-                    storyPostingAvailable
-                ).startStrict(next: { [weak self] networkState, proxy, passcode, stateAndFilterId, isReorderingTabs, peerStatus, presentationData, storyPostingAvailable in
+                    storyPostingAvailable,
+                    ayuQuickToggle
+                ).startStrict(next: { [weak self] networkState, proxy, passcode, stateAndFilterId, isReorderingTabs, peerStatus, presentationData, storyPostingAvailable, ayuQuickToggle in
                     guard let self else {
                         return
                     }
@@ -192,7 +204,8 @@ final class ChatListV2HeaderModel {
                         isReorderingTabs: isReorderingTabs,
                         peerStatus: peerStatus,
                         presentationData: presentationData,
-                        storyPostingAvailable: storyPostingAvailable
+                        storyPostingAvailable: storyPostingAvailable,
+                        ayuQuickToggle: ayuQuickToggle
                     )
                 })
             } else {
@@ -630,7 +643,8 @@ final class ChatListV2HeaderModel {
         isReorderingTabs: Bool,
         peerStatus: NetworkStatusTitle.Status?,
         presentationData: PresentationData,
-        storyPostingAvailable: Bool
+        storyPostingAvailable: Bool,
+        ayuQuickToggle: AyuChatListHeaderQuickToggleState
     ) {
         let defaultTitle: String
         switch location {
@@ -654,6 +668,7 @@ final class ChatListV2HeaderModel {
                 self.rightButton = nil
                 self.storyButton = nil
                 self.proxyButton = nil
+                self.ayuGhostButton = nil
             }
             let title = !stateAndFilterId.state.selectedPeerIds.isEmpty ? presentationData.strings.ChatList_SelectedChats(Int32(stateAndFilterId.state.selectedPeerIds.count)) : defaultTitle
             
@@ -670,6 +685,7 @@ final class ChatListV2HeaderModel {
                 self.rightButton = nil
                 self.storyButton = nil
                 self.proxyButton = nil
+                self.ayuGhostButton = nil
             }
             self.leftButton = NavigationBarComponent.Button(id: "done",
                 content: .text(title: presentationData.strings.Common_Done, isBold: true),
@@ -760,7 +776,81 @@ final class ChatListV2HeaderModel {
                 } else {
                     self.storyButton = nil
                 }
+                
+                if ayuQuickToggle.isVisible {
+                    self.ayuGhostButton = NavigationBarComponent.Button(
+                        id: "ayuGhost",
+                        content: .image(ayuChatListQuickToggleImage(
+                            ghostActive: ayuQuickToggle.ghostModeActive,
+                            streamerActive: ayuQuickToggle.streamerModeActive,
+                            streamerOnly: !ayuQuickToggle.showGhostInDrawer,
+                            theme: presentationData.theme
+                        )),
+                        tint: .generic,
+                        action: { [weak self] _ in
+                            guard let self, let screen = self.screen else {
+                                return
+                            }
+                            let latestState = AyuChatListHeaderQuickToggleState.current(
+                                accountUserId: String(self.context.account.peerId.id._internalGetInt64Value())
+                            )
+                            ayuHandleQuickToggleTap(
+                                context: self.context,
+                                state: latestState,
+                                presentToast: { [weak screen] content in
+                                    guard let screen else {
+                                        return
+                                    }
+                                    screen.present(
+                                        UndoOverlayController(
+                                            presentationData: screen.presentationData,
+                                            content: content,
+                                            elevatedLayout: false,
+                                            action: { _ in return false }
+                                        ),
+                                        in: .current
+                                    )
+                                }
+                            )
+                        },
+                        contextAction: { [weak self] sourceView, gesture in
+                            guard let self, let screen = self.screen else {
+                                return
+                            }
+                            ayuPresentQuickToggleContextMenu(
+                                context: self.context,
+                                presentationData: screen.presentationData,
+                                sourceView: screen.headerMenuSourceView(sourceView),
+                                gesture: gesture,
+                                presentController: { [weak screen] controller in
+                                    screen?.presentInGlobalOverlay(controller)
+                                },
+                                pushPreferences: { [weak screen] controller in
+                                    (screen?.navigationController as? NavigationController)?.pushViewController(controller)
+                                },
+                                presentToast: { [weak screen] content in
+                                    guard let screen else {
+                                        return
+                                    }
+                                    screen.present(
+                                        UndoOverlayController(
+                                            presentationData: screen.presentationData,
+                                            content: content,
+                                            elevatedLayout: false,
+                                            action: { _ in return false }
+                                        ),
+                                        in: .current
+                                    )
+                                }
+                            )
+                        },
+                        accessibilityLabel: AyuLocalization.string(.quickToggleAccessibilityLabel)
+                    )
+                } else {
+                    self.ayuGhostButton = nil
+                }
             } else {
+                self.ayuGhostButton = nil
                 let screen = self.screen
                 self.rightButton = NavigationBarComponent.Button(id: "more",
                     content: .more,

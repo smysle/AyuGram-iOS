@@ -7,6 +7,9 @@ import SwiftSignalKit
 import TelegramPresentationData
 import AccountContext
 import ChatMessageNotificationItem
+import UIKitRuntimeUtils
+import AyuSettings
+import AyuCore
 
 public final class NotificationContainerController: ViewController {
     private var controllerNode: NotificationContainerControllerNode {
@@ -15,6 +18,8 @@ public final class NotificationContainerController: ViewController {
     
     private var presentationData: PresentationData
     private var presentationDataDisposable: Disposable?
+    private var ayuSettingsObserver: NSObjectProtocol?
+    private var ayuScreenshotsDisabled: Bool = false
     
     private var validLayout: ContainerViewLayout?
     
@@ -38,10 +43,21 @@ public final class NotificationContainerController: ViewController {
                     }
                 }
             })
+
+        self.ayuSettingsObserver = NotificationCenter.default.addObserver(
+            forName: AyuSettingsManager.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.updateAyuStreamerModeProtection()
+        }
     }
     
     deinit {
         self.presentationDataDisposable?.dispose()
+        if let ayuSettingsObserver = self.ayuSettingsObserver {
+            NotificationCenter.default.removeObserver(ayuSettingsObserver)
+        }
     }
     
     required public init(coder aDecoder: NSCoder) {
@@ -53,6 +69,19 @@ public final class NotificationContainerController: ViewController {
             self.controllerNode.updatePresentationData(self.presentationData)
         }
     }
+
+    private func updateAyuStreamerModeProtection() {
+        let shouldSuppress = AyuStreamerModeRuntime.shouldSuppressInAppNotifications()
+        if self.isNodeLoaded {
+            if shouldSuppress {
+                self.removeItems { _ in true }
+            }
+            if self.ayuScreenshotsDisabled != shouldSuppress {
+                self.ayuScreenshotsDisabled = shouldSuppress
+                setLayerDisableScreenshots(self.displayNode.layer, shouldSuppress)
+            }
+        }
+    }
     
     override public func loadView() {
         super.loadView()
@@ -61,6 +90,8 @@ public final class NotificationContainerController: ViewController {
     override public func loadDisplayNode() {
         self.displayNode = NotificationContainerControllerNode(presentationData: self.presentationData)
         self.displayNodeDidLoad()
+
+        self.updateAyuStreamerModeProtection()
         
         self.controllerNode.displayingItemsUpdated = { [weak self] value in
             if let strongSelf = self {
@@ -95,6 +126,9 @@ public final class NotificationContainerController: ViewController {
     }
     
     public func enqueue(_ item: NotificationItem) {
+        guard !AyuStreamerModeRuntime.shouldSuppressInAppNotifications() else {
+            return
+        }
         self.controllerNode.enqueue(item)
     }
     

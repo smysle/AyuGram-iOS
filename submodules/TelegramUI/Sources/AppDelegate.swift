@@ -58,6 +58,8 @@ import LiquidGlassShapes
 import MTProtoRustEngine
 import ChatControllerInteraction
 import ChatMediaSend
+import AyuSettings
+import AyuCore
 
 #if DEBUG
 import AlertComponent
@@ -1012,6 +1014,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 icons.append(PresentationAppIcon(name: "Premium", imageName: "Premium", isPremium: true))
                 icons.append(PresentationAppIcon(name: "PremiumTurbo", imageName: "PremiumTurbo", isPremium: true))
                 icons.append(PresentationAppIcon(name: "PremiumBlack", imageName: "PremiumBlack", isPremium: true))
+                icons.append(contentsOf: AyuAppIconCatalog.customAlternateIconNames.map {
+                    PresentationAppIcon(name: $0, imageName: $0, isDefault: false, isPremium: false)
+                })
                 
                 return icons
             } else {
@@ -2114,7 +2119,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
 
     private func resetBadge() {
         var resetOnce = true
-        self.badgeDisposable.set((self.context.get()
+        let badgeCount: Signal<Int32, NoError> = self.context.get()
         |> mapToSignal { context -> Signal<Int32, NoError> in
             if let context = context {
                 return context.applicationBadge
@@ -2122,14 +2127,26 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 return .single(0)
             }
         }
-        |> deliverOnMainQueue).start(next: { count in
+        let ayuHideBadge: Signal<Bool, NoError> = Signal { subscriber in
+            subscriber.putNext(AyuStreamerModeRuntime.shouldHideNotificationBadge())
+            let observer = NotificationCenter.default.addObserver(forName: AyuSettingsManager.didChangeNotification, object: nil, queue: nil, using: { _ in
+                subscriber.putNext(AyuStreamerModeRuntime.shouldHideNotificationBadge())
+            })
+            return ActionDisposable {
+                NotificationCenter.default.removeObserver(observer)
+            }
+        }
+        |> distinctUntilChanged
+        self.badgeDisposable.set((combineLatest(badgeCount, ayuHideBadge)
+        |> deliverOnMainQueue).start(next: { count, hideBadge in
+            let effectiveCount: Int32 = hideBadge ? 0 : count
             if resetOnce {
                 resetOnce = false
-                if count == 0 {
+                if effectiveCount == 0 {
                     //UIApplication.shared.applicationIconBadgeNumber = 1
                 }
             }
-            UIApplication.shared.applicationIconBadgeNumber = Int(count)
+            UIApplication.shared.applicationIconBadgeNumber = Int(effectiveCount)
         }))
     }
 

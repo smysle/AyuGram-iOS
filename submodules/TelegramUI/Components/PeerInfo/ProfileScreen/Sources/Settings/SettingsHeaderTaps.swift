@@ -9,6 +9,7 @@ import PhoneNumberFormat
 import UndoUI
 import EmojiStatusSelectionComponent
 import EntityKeyboard
+import AyuCore
 
 /// The header's Settings-only taps (today's `PeerInfoScreenNode` data branch for Settings, `PeerInfoScreen.swift:
 /// 2246-2340`): the status line's copy menu, and the emoji status (or Premium star) opening the status picker.
@@ -20,7 +21,7 @@ extension SettingsScreen {
         }
         let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
         var actions: [ContextMenuAction] = []
-        if let phone = user.phone, !phone.isEmpty {
+        if !AyuStreamerModeRuntime.shouldMaskOwnPhoneNumber(), let phone = user.phone, !phone.isEmpty {
             actions.append(ContextMenuAction(content: .text(title: presentationData.strings.Settings_CopyPhoneNumber, accessibilityLabel: presentationData.strings.Settings_CopyPhoneNumber), action: { [weak self] in
                 guard let self else {
                     return

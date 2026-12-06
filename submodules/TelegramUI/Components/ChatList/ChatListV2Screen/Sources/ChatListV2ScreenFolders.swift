@@ -17,6 +17,7 @@ import ChatListHeaderNoticeComponent
 import MediaPlaybackHeaderPanelComponent
 import LiveLocationHeaderPanelComponent
 import GlobalControlPanelsContext
+import AyuCore
 
 // The root's folders (reference 6.3 and 8): the tabs in the header, their data (`ChatListControllerImpl.reloadFilters`,
 // CLC:3913-4037) and switching (`selectTab`, CLC:4052-4100; `navigateToFolder`, CLC:4166-4200).
@@ -43,9 +44,10 @@ extension ChatListV2Screen {
         return (combineLatest(queue: .mainQueue(),
             filterItems,
             self.context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: accountPeerId)),
-            self.context.engine.data.get(TelegramEngine.EngineData.Item.Configuration.UserLimits(isPremium: false))
+            self.context.engine.data.get(TelegramEngine.EngineData.Item.Configuration.UserLimits(isPremium: false)),
+            ayuChatListRefreshSignal()
         )
-        |> deliverOnMainQueue).startStrict(next: { [weak self] countAndFilterItems, accountPeer, limits in
+        |> deliverOnMainQueue).startStrict(next: { [weak self] countAndFilterItems, accountPeer, limits, _ in
             guard let self else {
                 return
             }
@@ -56,6 +58,7 @@ extension ChatListV2Screen {
             var tabEntries: [ChatListFilterTabEntry] = []
             var items: [ChatListV2FolderId] = []
             var filters: [Int32: ChatListFilter] = [:]
+            let hideCounters = AyuStreamerModeRuntime.shouldHideNotificationCounters()
             for (filter, unreadCount, hasUnmutedUnread) in countAndFilterItems.1 {
                 switch filter {
                 case .allChats:
@@ -66,7 +69,9 @@ extension ChatListV2Screen {
                     }
                     items.append(.all)
                 case let .filter(id, title, _, _):
-                    tabEntries.append(.filter(id: id, text: title, unread: ChatListFilterTabEntryUnreadCount(value: unreadCount, hasUnmuted: hasUnmutedUnread)))
+                    let resolvedUnreadCount = hideCounters ? 0 : unreadCount
+                    let resolvedHasUnmutedUnread = hideCounters ? false : hasUnmutedUnread
+                    tabEntries.append(.filter(id: id, text: title, unread: ChatListFilterTabEntryUnreadCount(value: resolvedUnreadCount, hasUnmuted: resolvedHasUnmutedUnread)))
                     items.append(.filter(id))
                     filters[id] = filter
                 }

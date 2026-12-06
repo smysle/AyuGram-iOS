@@ -45,6 +45,8 @@ import BundleIconComponent
 import MarqueeComponent
 import EdgeEffect
 import PeerInfoData
+import AyuSettings
+import AyuCore
 
 final class PeerInfoHeaderRegularContentNode: SparseNode {
     /// VoiceOver: the action buttons' container spans the header from its top, so the frame sort would read the buttons
@@ -1301,7 +1303,12 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             }
             if title.isEmpty {
                 if case let .user(user) = peer, let phone = user.phone {
-                    title = formatPhoneNumber(context: self.context, number: phone)
+                    let formattedPhone = formatPhoneNumber(context: self.context, number: phone)
+                    if user.id == self.context.account.peerId {
+                        title = AyuStreamerModeRuntime.maskPhoneNumber(formattedPhone) ?? formattedPhone
+                    } else {
+                        title = formattedPhone
+                    }
                 } else if let addressName = peer.addressName {
                     title = "@\(addressName)"
                 } else {
@@ -1314,10 +1321,19 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             smallTitleAttributes = MultiScaleTextState.Attributes(font: Font.medium(28.0), color: .white, shadowColor: titleShadowColor)
             
             if self.isSettings, case let .user(user) = peer {
-                var subtitle = formatPhoneNumber(context: self.context, number: user.phone ?? "")
-                
-                if let mainUsername = user.addressName, !mainUsername.isEmpty {
-                    subtitle = "\(subtitle) • @\(mainUsername)"
+                let subtitle: String
+                if AyuStreamerModeRuntime.shouldMaskOwnPhoneNumber() {
+                    if let mainUsername = user.addressName, !mainUsername.isEmpty {
+                        subtitle = "@\(mainUsername)"
+                    } else {
+                        subtitle = AyuLocalization.string(.streamerHiddenPhonePlaceholder)
+                    }
+                } else {
+                    var text = formatPhoneNumber(context: self.context, number: user.phone ?? "")
+                    if let mainUsername = user.addressName, !mainUsername.isEmpty {
+                        text = "\(text) • @\(mainUsername)"
+                    }
+                    subtitle = text
                 }
                 subtitleStringText = subtitle
                 subtitleAttributes = MultiScaleTextState.Attributes(font: Font.regular(17.0), color: .white)

@@ -17,6 +17,8 @@ import AvatarNode
 import PeerNameColorItem
 import BoostLevelIconComponent
 import PeerInfoData
+import AyuSettings
+import AyuCore
 
 private let enabledPublicBioEntities: EnabledEntityTypes = [.allUrl, .mention, .hashtag]
 private let enabledPrivateBioEntities: EnabledEntityTypes = [.internalUrl, .mention, .hashtag]
@@ -182,15 +184,19 @@ func infoItems(
         
         if let phone = user.phone {
             let formattedPhone = formatPhoneNumber(context: context, number: phone)
+            let isOwnPhoneMasked = user.id == context.account.peerId && AyuStreamerModeRuntime.shouldMaskOwnPhoneNumber()
+            let displayedPhone = isOwnPhoneMasked
+                ? (AyuStreamerModeRuntime.maskPhoneNumber(formattedPhone) ?? AyuLocalization.string(.streamerHiddenPhonePlaceholder))
+                : formattedPhone
             let label: String
             if formattedPhone.hasPrefix("+888 ") {
                 label = presentationData.strings.UserInfo_AnonymousNumberLabel
             } else {
                 label = presentationData.strings.ContactInfo_PhoneLabelMobile
             }
-            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemPhoneNumber, label: label, text: formattedPhone, textColor: .accent, action: { node, progress in
+            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemPhoneNumber, label: label, text: displayedPhone, textColor: .accent, action: isOwnPhoneMasked ? nil : { node, progress in
                 interaction.openPhone(phone, node, nil, progress)
-            }, longTapAction: nil, contextAction: { node, gesture, _ in
+            }, longTapAction: nil, contextAction: isOwnPhoneMasked ? nil : { node, gesture, _ in
                 interaction.openPhone(phone, node, gesture, nil)
             }, requestLayout: { animated in
                 interaction.requestLayout(animated)

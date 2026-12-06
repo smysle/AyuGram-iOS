@@ -14,6 +14,7 @@ import TextProcessingScreen
 import ChatRichTextEditorComposer
 import ProfileModel
 import LocationUI
+import AyuCore
 
 /// Sharing and copying the user (report I §3 item 3, §4): Share Contact, the phone's collectible and `tel:`, the
 /// username's share sheet and collectible, the QR code, every row's Copy, and the bio's Translate. Ported from today's
@@ -128,6 +129,9 @@ final class ProfileSharingHandler: ProfileActionHandler {
         guard case let .user(user) = environment.userPeer, let phone = user.phone else {
             return
         }
+        if user.id == context.account.peerId && AyuStreamerModeRuntime.shouldMaskOwnPhoneNumber() {
+            return
+        }
         let _ = (context.sharedContext.makeCollectibleItemInfoScreenInitialData(context: context, peerId: user.id, subject: .phoneNumber(phone))
         |> take(1)
         |> deliverOnMainQueue).startStandalone(next: { [weak environment] initialData in
@@ -146,6 +150,9 @@ final class ProfileSharingHandler: ProfileActionHandler {
     private func openPhoneCall() {
         let environment = self.environment
         guard case let .user(user) = environment.userPeer, let phone = user.phone else {
+            return
+        }
+        if user.id == environment.context.account.peerId && AyuStreamerModeRuntime.shouldMaskOwnPhoneNumber() {
             return
         }
         let number = formatPhoneNumber(context: environment.context, number: phone).replacingOccurrences(of: " ", with: "")
@@ -185,6 +192,9 @@ final class ProfileSharingHandler: ProfileActionHandler {
     private func copyPhone() {
         let environment = self.environment
         guard case let .user(user) = environment.userPeer, let phone = user.phone else {
+            return
+        }
+        if user.id == environment.context.account.peerId && AyuStreamerModeRuntime.shouldMaskOwnPhoneNumber() {
             return
         }
         UIPasteboard.general.string = formatPhoneNumber(context: environment.context, number: phone)

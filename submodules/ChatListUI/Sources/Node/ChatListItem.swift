@@ -29,6 +29,7 @@ import MultilineTextComponent
 import MultilineTextWithEntitiesComponent
 import ShimmerEffect
 import GlassBackgroundComponent
+import AyuCore
 
 public enum ChatListItemContent {
     public final class ThreadInfo: Equatable {
@@ -1736,7 +1737,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                 case let .groupReference(groupReferenceData):
                     var result = item.presentationData.strings.ChatList_ArchivedChatsTitle
                 let allCount = groupReferenceData.unreadCount
-                    if allCount > 0 {
+                    if allCount > 0 && !AyuStreamerModeRuntime.shouldHideNotificationCounters() {
                         result += "\n\(item.presentationData.strings.VoiceOver_Chat_UnreadMessages(Int32(allCount)))"
                     }
                     return result
@@ -1753,13 +1754,14 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     if let accessibilityCredibilityText = self.accessibilityCredibilityText {
                         result += ", \(accessibilityCredibilityText)"
                     }
-                    if let combinedReadState = peerData.combinedReadState, combinedReadState.count > 0 {
+                    let hideCounters = AyuStreamerModeRuntime.shouldHideNotificationCounters()
+                    if !hideCounters, let combinedReadState = peerData.combinedReadState, combinedReadState.count > 0 {
                         result += "\n\(item.presentationData.strings.VoiceOver_Chat_UnreadMessages(combinedReadState.count))"
                     }
-                    if peerData.hasUnseenMentions {
+                    if !hideCounters && peerData.hasUnseenMentions {
                         result += "\n\(item.presentationData.strings.VoiceOver_ChatList_UnreadMentions)"
                     }
-                    if peerData.hasUnseenReactions {
+                    if !hideCounters && peerData.hasUnseenReactions {
                         result += "\n\(item.presentationData.strings.VoiceOver_ChatList_UnreadReactions)"
                     }
                     if self.accessibilityIsPinned {
@@ -3786,7 +3788,8 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                 }
             }
             
-            if unreadCount.unread {
+            let hideUnreadCounters = AyuStreamerModeRuntime.shouldHideNotificationCounters()
+            if unreadCount.unread && !hideUnreadCounters {
                 let badgeTextColor: UIColor
                 if unreadCount.muted {
                     if unreadCount.isProvisonal, case .forum = item.chatListLocation {
@@ -3826,7 +3829,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             }
 
             if !isPeerGroup {
-                let hasUnreadIncomingGramTransfer = messages.last.map { message in
+                let hasUnreadIncomingGramTransfer = !hideUnreadCounters && (messages.last.map { message in
                     guard let combinedReadState, combinedReadState.count > 0, !combinedReadState.isIncomingMessageIndexRead(message.index) else {
                         return false
                     }
@@ -3836,7 +3839,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         }
                         return false
                     })
-                } ?? false
+                } ?? false)
                 if hasUnreadIncomingGramTransfer {
                     currentMentionBadgeImage = PresentationResourcesChatList.badgeBackgroundGram(item.presentationData.theme, diameter: badgeDiameter, inactive: isRemovedFromTotalUnreadCount)
                     mentionBadgeContent = .mention
@@ -3845,21 +3848,21 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         currentBadgeBackgroundImage = nil
                         currentAvatarBadgeBackgroundImage = nil
                     }
-                } else if hasUnseenMentions {
+                } else if !hideUnreadCounters && hasUnseenMentions {
                     if case .chatList(.archive) = item.chatListLocation {
                         currentMentionBadgeImage = PresentationResourcesChatList.badgeBackgroundInactiveMention(item.presentationData.theme, diameter: badgeDiameter)
                     } else {
                         currentMentionBadgeImage = PresentationResourcesChatList.badgeBackgroundMention(item.presentationData.theme, diameter: badgeDiameter)
                     }
                     mentionBadgeContent = .mention
-                } else if hasUnseenReactions {
+                } else if !hideUnreadCounters && hasUnseenReactions {
                     if isRemovedFromTotalUnreadCount {
                         currentMentionBadgeImage = PresentationResourcesChatList.badgeBackgroundInactiveReactions(item.presentationData.theme, diameter: badgeDiameter)
                     } else {
                         currentMentionBadgeImage = PresentationResourcesChatList.badgeBackgroundReactions(item.presentationData.theme, diameter: badgeDiameter)
                     }
                     mentionBadgeContent = .mention
-                } else if hasUnseenPollVotes {
+                } else if !hideUnreadCounters && hasUnseenPollVotes {
                     if isRemovedFromTotalUnreadCount {
                         currentMentionBadgeImage = PresentationResourcesChatList.badgeBackgroundInactivePollVotes(item.presentationData.theme, diameter: badgeDiameter)
                     } else {

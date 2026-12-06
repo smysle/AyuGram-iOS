@@ -20,6 +20,7 @@ import SearchUI
 import TooltipUI
 import GlobalControlPanelsContext
 import ArchiveInfoScreen
+import AyuCore
 
 /// The chat list on ComponentFlow and CoreList (docs/superpowers/specs/2026-11-18-chat-list-v2-design.md). The factory
 /// (`SharedAccountContextImpl.makeChatListController`) returns it instead of `ChatListControllerImpl` when
@@ -315,11 +316,11 @@ public final class ChatListV2Screen: ViewControllerComponentContainer, ChatListC
         |> take(1))
 
         // The Chats tab's badge: the total unread count (CLC:522-533).
-        self.badgeDisposable = (combineLatest(renderedTotalUnreadCount(accountManager: context.sharedContext.accountManager, engine: context.engine), context.sharedContext.presentationData) |> deliverOnMainQueue).startStrict(next: { [weak self] count, presentationData in
+        self.badgeDisposable = (combineLatest(renderedTotalUnreadCount(accountManager: context.sharedContext.accountManager, engine: context.engine), context.sharedContext.presentationData, ayuChatListRefreshSignal()) |> deliverOnMainQueue).startStrict(next: { [weak self] count, presentationData, _ in
             guard let self else {
                 return
             }
-            if count.0 == 0 {
+            if count.0 == 0 || AyuStreamerModeRuntime.shouldHideNotificationCounters() {
                 self.tabBarItem.badgeValue = ""
                 self.tabBarItem.accessibilityValue = nil
             } else {

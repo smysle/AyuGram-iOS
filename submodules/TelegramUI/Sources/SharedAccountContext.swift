@@ -141,6 +141,7 @@ import EmojiStatusSelectionComponent
 import EntityKeyboard
 import PeerInfoCommon
 import ProfileScreen
+import AyuSettings
 
 private final class AccountUserInterfaceInUseContext {
     let subscribers = Bag<(Bool) -> Void>()
@@ -429,6 +430,10 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         }
         
         self._currentPresentationData = Atomic(value: initialPresentationDataAndSettings.presentationData)
+        AyuLocalization.syncLanguage(
+            primaryCode: initialPresentationDataAndSettings.presentationData.strings.primaryComponent.languageCode,
+            secondaryCode: initialPresentationDataAndSettings.presentationData.strings.secondaryComponent?.languageCode
+        )
         self.currentAutomaticMediaDownloadSettings = initialPresentationDataAndSettings.automaticMediaDownloadSettings
         self.currentAutodownloadSettings = Atomic(value: initialPresentationDataAndSettings.autodownloadSettings)
         self.currentMediaInputSettings = Atomic(value: initialPresentationDataAndSettings.mediaInputSettings)
@@ -533,6 +538,10 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                 OverlayStatusControllerAccessibilityStrings.done = next.strings.Common_Done
                 if stringsUpdated {
                     updateLegacyLocalization(strings: next.strings)
+                    AyuLocalization.syncLanguage(
+                        primaryCode: next.strings.primaryComponent.languageCode,
+                        secondaryCode: next.strings.secondaryComponent?.languageCode
+                    )
                 }
                 if themeUpdated {
                     updateLegacyTheme()
@@ -2726,6 +2735,10 @@ public final class SharedAccountContextImpl: SharedAccountContext {
     
     public func makeProxySettingsController(context: AccountContext) -> ViewController {
         return proxySettingsController(context: context)
+    }
+
+    public func makeAyuPreferencesController(context: AccountContext) -> ViewController? {
+        return SettingsUI.makeAyuPreferencesController(context: context)
     }
     
     public func makeLocalizationListController(context: AccountContext) -> ViewController {

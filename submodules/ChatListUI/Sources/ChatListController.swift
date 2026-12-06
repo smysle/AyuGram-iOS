@@ -64,6 +64,8 @@ import GlobalControlPanelsContext
 import AlertComponent
 import AlertHeaderComponent
 import AvatarComponent
+import AyuSettings
+import AyuCore
 
 private final class ContextControllerContentSourceImpl: ContextControllerContentSource {
     let controller: ViewController
@@ -525,9 +527,9 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
             }
         }
         
-        self.badgeDisposable = (combineLatest(renderedTotalUnreadCount(accountManager: context.sharedContext.accountManager, engine: context.engine), self.presentationDataValue.get()) |> deliverOnMainQueue).startStrict(next: { [weak self] count, presentationData in
+        self.badgeDisposable = (combineLatest(renderedTotalUnreadCount(accountManager: context.sharedContext.accountManager, engine: context.engine), self.presentationDataValue.get(), ayuChatListRefreshSignal()) |> deliverOnMainQueue).startStrict(next: { [weak self] count, presentationData, _ in
             if let strongSelf = self {
-                if count.0 == 0 {
+                if count.0 == 0 || AyuStreamerModeRuntime.shouldHideNotificationCounters() {
                     strongSelf.tabBarItem.badgeValue = ""
                     strongSelf.tabBarItem.accessibilityValue = nil
                 } else {
@@ -3948,9 +3950,10 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
         self.filterDisposable.set((combineLatest(queue: .mainQueue(),
             filterItems,
             self.context.account.postbox.peerView(id: self.context.account.peerId),
-            self.context.engine.data.get(TelegramEngine.EngineData.Item.Configuration.UserLimits(isPremium: false))
+            self.context.engine.data.get(TelegramEngine.EngineData.Item.Configuration.UserLimits(isPremium: false)),
+            ayuChatListRefreshSignal()
         )
-        |> deliverOnMainQueue).startStrict(next: { [weak self] countAndFilterItems, peerView, limits in
+        |> deliverOnMainQueue).startStrict(next: { [weak self] countAndFilterItems, peerView, limits, _ in
             guard let strongSelf = self else {
                 return
             }
@@ -3960,6 +3963,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
             
             let (_, items) = countAndFilterItems
             var filterItems: [ChatListFilterTabEntry] = []
+            let hideCounters = AyuStreamerModeRuntime.shouldHideNotificationCounters()
             
             for (filter, unreadCount, hasUnmutedUnread) in items {
                 switch filter {
@@ -3970,7 +3974,9 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
                             filterItems.append(.all(unreadCount: 0))
                         }
                     case let .filter(id, title, _, _):
-                        filterItems.append(.filter(id: id, text: title, unread: ChatListFilterTabEntryUnreadCount(value: unreadCount, hasUnmuted: hasUnmutedUnread)))
+                        let resolvedUnreadCount = hideCounters ? 0 : unreadCount
+                        let resolvedHasUnmutedUnread = hideCounters ? false : hasUnmutedUnread
+                        filterItems.append(.filter(id: id, text: title, unread: ChatListFilterTabEntryUnreadCount(value: resolvedUnreadCount, hasUnmuted: resolvedHasUnmutedUnread)))
                 }
             }
             
@@ -7152,10 +7158,15 @@ public func chatListDownloadsSearchAccessory(state: ChatListDownloadsState, them
 }
 
 public func chatListHeaderOverflowInfo(strings: PresentationStrings) -> [AnyHashable: NavigationBarComponent.OverflowInfo] {
+    let ayuConfig = AyuSettingsManager.shared.currentConfiguration
+    let ayuQuickToggleTitle = (ayuConfig.showGhostToggleInDrawer || !ayuConfig.showStreamerToggleInDrawer)
+        ? AyuLocalization.string(.ghostModeTitle)
+        : AyuLocalization.string(.streamerModeTitle)
     return [
         "compose": NavigationBarComponent.OverflowInfo(title: strings.Compose_NewMessage, iconName: "Chat List/ComposeIcon", priority: 3),
         "proxy": NavigationBarComponent.OverflowInfo(title: strings.SocksProxySetup_Title, iconName: "Chat List/ProxyShieldIcon", priority: 2),
         "story": NavigationBarComponent.OverflowInfo(title: strings.StoryFeed_AddStory, iconName: "Chat List/AddStoryIcon", priority: 1),
+        "ayuGhost": NavigationBarComponent.OverflowInfo(title: ayuQuickToggleTitle, iconName: nil, priority: 1),
         "more": NavigationBarComponent.OverflowInfo(title: strings.Common_More, iconName: nil, priority: nil)
     ]
 }
@@ -7182,6 +7193,7 @@ private final class ChatListLocationContext {
     var rightButton: NavigationBarComponent.Button?
     var proxyButton: NavigationBarComponent.Button?
     var storyButton: NavigationBarComponent.Button?
+    var ayuGhostButton: NavigationBarComponent.Button?
     
     var rightButtons: [NavigationBarComponent.Button] {
         var result: [NavigationBarComponent.Button] = []
@@ -7195,6 +7207,9 @@ private final class ChatListLocationContext {
         #endif
         if let proxyButton = self.proxyButton {
             result.append(proxyButton)
+        }
+        if let ayuGhostButton = self.ayuGhostButton {
+            result.append(ayuGhostButton)
         }
         return result
     }
@@ -7305,6 +7320,10 @@ private final class ChatListLocationContext {
         }
         #endif
         
+        let ayuQuickToggle = ayuChatListHeaderQuickToggleSignal(
+            accountUserId: String(context.account.peerId.id._internalGetInt64Value())
+        )
+        
         switch location {
         case .chatList:
             if !hideNetworkActivityStatus {
@@ -7316,8 +7335,9 @@ private final class ChatListLocationContext {
                     isReorderingTabs,
                     peerStatus,
                     parentController.updatedPresentationData.1,
-                    storyPostingAvailable
-                ).startStrict(next: { [weak self] networkState, proxy, passcode, stateAndFilterId, isReorderingTabs, peerStatus, presentationData, storyPostingAvailable in
+                    storyPostingAvailable,
+                    ayuQuickToggle
+                ).startStrict(next: { [weak self] networkState, proxy, passcode, stateAndFilterId, isReorderingTabs, peerStatus, presentationData, storyPostingAvailable, ayuQuickToggle in
                     guard let self else {
                         return
                     }
@@ -7330,7 +7350,8 @@ private final class ChatListLocationContext {
                         isReorderingTabs: isReorderingTabs,
                         peerStatus: peerStatus,
                         presentationData: presentationData,
-                        storyPostingAvailable: storyPostingAvailable
+                        storyPostingAvailable: storyPostingAvailable,
+                        ayuQuickToggle: ayuQuickToggle
                     )
                 })
             } else {
@@ -7600,7 +7621,8 @@ private final class ChatListLocationContext {
         isReorderingTabs: Bool,
         peerStatus: NetworkStatusTitle.Status?,
         presentationData: PresentationData,
-        storyPostingAvailable: Bool
+        storyPostingAvailable: Bool,
+        ayuQuickToggle: AyuChatListHeaderQuickToggleState
     ) {
         let defaultTitle: String
         switch location {
@@ -7624,6 +7646,7 @@ private final class ChatListLocationContext {
                 self.rightButton = nil
                 self.storyButton = nil
                 self.proxyButton = nil
+                self.ayuGhostButton = nil
             }
             let title = !stateAndFilterId.state.selectedPeerIds.isEmpty ? presentationData.strings.ChatList_SelectedChats(Int32(stateAndFilterId.state.selectedPeerIds.count)) : defaultTitle
             
@@ -7640,6 +7663,7 @@ private final class ChatListLocationContext {
                 self.rightButton = nil
                 self.storyButton = nil
                 self.proxyButton = nil
+                self.ayuGhostButton = nil
             }
             self.leftButton = NavigationBarComponent.Button(id: "done",
                 content: .text(title: presentationData.strings.Common_Done, isBold: true),
@@ -7730,7 +7754,81 @@ private final class ChatListLocationContext {
                 } else {
                     self.storyButton = nil
                 }
+                
+                if ayuQuickToggle.isVisible {
+                    self.ayuGhostButton = NavigationBarComponent.Button(
+                        id: "ayuGhost",
+                        content: .image(ayuChatListQuickToggleImage(
+                            ghostActive: ayuQuickToggle.ghostModeActive,
+                            streamerActive: ayuQuickToggle.streamerModeActive,
+                            streamerOnly: !ayuQuickToggle.showGhostInDrawer,
+                            theme: presentationData.theme
+                        )),
+                        tint: .generic,
+                        action: { [weak self] _ in
+                            guard let self, let parentController = self.parentController else {
+                                return
+                            }
+                            let latestState = AyuChatListHeaderQuickToggleState.current(
+                                accountUserId: String(self.context.account.peerId.id._internalGetInt64Value())
+                            )
+                            ayuHandleQuickToggleTap(
+                                context: self.context,
+                                state: latestState,
+                                presentToast: { [weak parentController] content in
+                                    guard let parentController else {
+                                        return
+                                    }
+                                    parentController.present(
+                                        UndoOverlayController(
+                                            presentationData: parentController.presentationData,
+                                            content: content,
+                                            elevatedLayout: false,
+                                            action: { _ in return false }
+                                        ),
+                                        in: .current
+                                    )
+                                }
+                            )
+                        },
+                        contextAction: { [weak self] sourceView, gesture in
+                            guard let self, let parentController = self.parentController else {
+                                return
+                            }
+                            ayuPresentQuickToggleContextMenu(
+                                context: self.context,
+                                presentationData: parentController.presentationData,
+                                sourceView: parentController.headerMenuSourceView(sourceView),
+                                gesture: gesture,
+                                presentController: { [weak parentController] controller in
+                                    parentController?.presentInGlobalOverlay(controller)
+                                },
+                                pushPreferences: { [weak parentController] controller in
+                                    (parentController?.navigationController as? NavigationController)?.pushViewController(controller)
+                                },
+                                presentToast: { [weak parentController] content in
+                                    guard let parentController else {
+                                        return
+                                    }
+                                    parentController.present(
+                                        UndoOverlayController(
+                                            presentationData: parentController.presentationData,
+                                            content: content,
+                                            elevatedLayout: false,
+                                            action: { _ in return false }
+                                        ),
+                                        in: .current
+                                    )
+                                }
+                            )
+                        },
+                        accessibilityLabel: AyuLocalization.string(.quickToggleAccessibilityLabel)
+                    )
+                } else {
+                    self.ayuGhostButton = nil
+                }
             } else {
+                self.ayuGhostButton = nil
                 let parentController = self.parentController
                 self.rightButton = NavigationBarComponent.Button(id: "more",
                     content: .more,

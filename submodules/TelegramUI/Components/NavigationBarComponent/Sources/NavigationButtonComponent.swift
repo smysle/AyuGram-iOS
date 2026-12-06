@@ -48,6 +48,9 @@ final class NavigationButtonComponent: Component {
         if lhs.borrowsNode != rhs.borrowsNode {
             return false
         }
+        if (lhs.contextAction == nil) != (rhs.contextAction == nil) {
+            return false
+        }
         return true
     }
 
@@ -80,6 +83,7 @@ final class NavigationButtonComponent: Component {
         private var customView: ComponentView<NavigationButtonEnvironment>?
 
         private(set) var moreButton: MoreHeaderButton?
+        private var ayuContextGesture: ContextGesture?
 
         private var component: NavigationButtonComponent?
         private var currentColor: UIColor?
@@ -411,6 +415,36 @@ final class NavigationButtonComponent: Component {
             } else if let moreButton = self.moreButton {
                 self.moreButton = nil
                 moreButton.removeFromSupernode()
+            }
+
+            if !isMore && component.contextAction != nil {
+                let contextGesture: ContextGesture
+                if let current = self.ayuContextGesture {
+                    contextGesture = current
+                } else {
+                    contextGesture = ContextGesture(target: nil, action: nil)
+                    contextGesture.shouldBegin = { [weak self] _ in
+                        guard let self, self.isEnabled, self.component?.contextAction != nil else {
+                            return false
+                        }
+                        return true
+                    }
+                    contextGesture.activated = { [weak self] gesture, _ in
+                        guard let self, let contextAction = self.component?.contextAction else {
+                            gesture.cancel()
+                            return
+                        }
+                        self.cancelTracking(with: nil)
+                        contextAction(self, gesture)
+                    }
+                    self.ayuContextGesture = contextGesture
+                    self.addGestureRecognizer(contextGesture)
+                }
+                contextGesture.isEnabled = component.isEnabled
+            } else if let contextGesture = self.ayuContextGesture {
+                contextGesture.isEnabled = false
+                self.removeGestureRecognizer(contextGesture)
+                self.ayuContextGesture = nil
             }
 
             return size
