@@ -79,8 +79,9 @@ public final class BlockedPeersContext {
         guard self.requestGeneration == generation else { return }
         let postbox = self.account.postbox
         let accountPeerId = self.account.peerId
+        let subject = self.subject
         var flags: Int32 = 0
-        if case .stories = self.subject { flags |= 1 << 0 }
+        if case .stories = subject { flags |= 1 << 0 }
         let limit: Int32 = offset == 0 ? 200 : 100
         var receivedResult = false
         requestDisposable.set((self.account.network.request(Api.functions.contacts.getBlocked(flags: flags, offset: offset, limit: limit))
@@ -110,15 +111,28 @@ public final class BlockedPeersContext {
                 let parsedPeers = AccumulatedPeers(transaction: transaction, chats: chats, users: users)
                 updatePeers(transaction: transaction, accountPeerId: accountPeerId, peers: parsedPeers)
                 var renderedPeers: [RenderedPeer] = []
+                var blockedPeerIds = Set<PeerId>()
                 for blockedPeer in blocked {
                     switch blockedPeer {
                     case let .peerBlocked(data):
-                        if let peer = transaction.getPeer(data.peerId.peerId) {
+                        let blockedPeerId = data.peerId.peerId
+                        blockedPeerIds.insert(blockedPeerId)
+                        if let peer = transaction.getPeer(blockedPeerId) {
                             renderedPeers.append(RenderedPeer(peer: peer))
                         }
                     }
                 }
-                return Page(peers: renderedPeers, count: count, rawCount: Int32(clamping: blocked.count), canLoadMore: isSlice && !blocked.isEmpty && Int(offset) + blocked.count < count)
+                let canLoadMore = isSlice && !blocked.isEmpty && Int(offset) + blocked.count < count
+                if case .blocked = subject {
+                    if offset == 0 && !canLoadMore {
+                        ayuReplaceBlockedPeersCache(accountPeerId: accountPeerId, peerIds: blockedPeerIds)
+                    } else {
+                        for blockedPeerId in blockedPeerIds {
+                            ayuUpdateBlockedPeerCache(accountPeerId: accountPeerId, peerId: blockedPeerId, isBlocked: true)
+                        }
+                    }
+                }
+                return Page(peers: renderedPeers, count: count, rawCount: Int32(clamping: blocked.count), canLoadMore: canLoadMore)
             }
         }
         |> deliverOnMainQueue).start(next: { [weak self] page in
@@ -161,6 +175,7 @@ public final class BlockedPeersContext {
         assert(Queue.mainQueue().isCurrent())
         let postbox = self.account.postbox
         let network = self.account.network
+        let accountPeerId = self.account.peerId
         let subject = self.subject
         let currentPeerIds = Set(self._state.peers.map { $0.peerId })
         var flags: Int32 = 0
@@ -202,6 +217,11 @@ public final class BlockedPeersContext {
                             return previous.withUpdatedIsBlocked(validPeerIds.contains(peerId))
                         }
                     })
+                    if case .blocked = subject {
+                        for peerId in allPeerIds {
+                            ayuUpdateBlockedPeerCache(accountPeerId: accountPeerId, peerId: peerId, isBlocked: validPeerIds.contains(peerId))
+                        }
+                    }
                     return peers
                 }
                 |> castError(BlockedPeersContextAddError.self)
@@ -219,6 +239,7 @@ public final class BlockedPeersContext {
         
         let postbox = self.account.postbox
         let network = self.account.network
+        let accountPeerId = self.account.peerId
         let subject = self.subject
         
         var flags: Int32 = 0
@@ -242,6 +263,9 @@ public final class BlockedPeersContext {
                 guard case .boolTrue = result else { return .fail(.generic) }
                 return postbox.transaction { transaction -> Peer? in
                     if peerId.namespace == Namespaces.Peer.CloudUser {
+                        if case .blocked = subject {
+                            ayuUpdateBlockedPeerCache(accountPeerId: accountPeerId, peerId: peerId, isBlocked: true)
+                        }
                         transaction.updatePeerCachedData(peerIds: Set([peerId]), update: { _, current in
                             let previous: CachedUserData
                             if let current = current as? CachedUserData {
@@ -292,6 +316,7 @@ public final class BlockedPeersContext {
         assert(Queue.mainQueue().isCurrent())
         let postbox = self.account.postbox
         let network = self.account.network
+        let accountPeerId = self.account.peerId
         let subject = self.subject
         
         var flags: Int32 = 0
@@ -315,6 +340,9 @@ public final class BlockedPeersContext {
                 guard case .boolTrue = result else { return .fail(.generic) }
                 return postbox.transaction { transaction -> Peer? in
                     if peerId.namespace == Namespaces.Peer.CloudUser {
+                        if case .blocked = subject {
+                            ayuUpdateBlockedPeerCache(accountPeerId: accountPeerId, peerId: peerId, isBlocked: false)
+                        }
                         transaction.updatePeerCachedData(peerIds: Set([peerId]), update: { _, current in
                             let previous: CachedUserData
                             if let current = current as? CachedUserData {

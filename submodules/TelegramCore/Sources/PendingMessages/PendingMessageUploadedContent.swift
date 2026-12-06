@@ -178,18 +178,8 @@ func messageContentToUpload(accountPeerId: PeerId, network: Network, postbox: Po
         |> castError(PendingMessageUploadError.self), .text)
     } else if let media = media.first as? TelegramMediaWebpage, case let .Loaded(content) = media.content {
         return .signal(postbox.transaction { transaction -> PendingMessageUploadedContentResult in
-            var flags: Int32 = 0
-            flags |= 1 << 2
-            if let attribute = attributes.first(where: { $0 is WebpagePreviewMessageAttribute }) as? WebpagePreviewMessageAttribute {
-                if let forceLargeMedia = attribute.forceLargeMedia {
-                    if forceLargeMedia {
-                        flags |= 1 << 0
-                    } else {
-                        flags |= 1 << 1
-                    }
-                }
-            }
-            return .content(PendingMessageUploadedContentAndReuploadInfo(content: .media(.inputMediaWebPage(.init(flags: flags, url: content.url)), text), reuploadInfo: nil, cacheReferenceKey: nil))
+            let inputWebPage = ayuInputMediaWebPage(url: content.url, attributes: attributes)
+            return .content(PendingMessageUploadedContentAndReuploadInfo(content: .media(inputWebPage, text), reuploadInfo: nil, cacheReferenceKey: nil))
         }
         |> castError(PendingMessageUploadError.self), .text)
     } else if let media = media.first, let mediaResult = mediaContentToUpload(accountPeerId: accountPeerId, network: network, postbox: postbox, auxiliaryMethods: auxiliaryMethods, transformOutgoingMessageMedia: transformOutgoingMessageMedia, messageMediaPreuploadManager: messageMediaPreuploadManager, revalidationContext: revalidationContext, forceReupload: forceReupload, isGrouped: isGrouped, passFetchProgress: passFetchProgress, forceNoBigParts: forceNoBigParts, peerId: peerId, media: media, text: text, autoremoveMessageAttribute: autoremoveMessageAttribute, autoclearMessageAttribute: autoclearMessageAttribute, messageId: messageId, attributes: attributes, mediaReference: mediaReference, explicitPartialReference: explicitPartialReference) {
@@ -198,6 +188,8 @@ func messageContentToUpload(accountPeerId: PeerId, network: Network, postbox: Po
               let richAttribute = attributes.first(where: { $0 is RichTextMessageAttribute }) as? RichTextMessageAttribute,
               !richAttribute.instantPage.rawMedia.isEmpty {
         return .signal(richMessageContentToUpload(network: network, postbox: postbox, auxiliaryMethods: auxiliaryMethods, messageMediaPreuploadManager: messageMediaPreuploadManager, forceReupload: forceReupload, peerId: peerId, instantPage: richAttribute.instantPage), .media)
+    } else if let inputWebPage = ayuInputMediaWebPageForPendingText(peerId: peerId, text: text, media: media, attributes: attributes) {
+        return .signal(.single(.content(PendingMessageUploadedContentAndReuploadInfo(content: .media(inputWebPage, text), reuploadInfo: nil, cacheReferenceKey: nil))), .text)
     } else {
         return .signal(.single(.content(PendingMessageUploadedContentAndReuploadInfo(content: .text(text), reuploadInfo: nil, cacheReferenceKey: nil))), .text)
     }
@@ -512,18 +504,8 @@ func mediaContentToUpload(accountPeerId: PeerId, network: Network, postbox: Post
             return .single(.content(PendingMessageUploadedContentAndReuploadInfo(content: .media(inputDice, text), reuploadInfo: nil, cacheReferenceKey: nil)))
         }
     } else if let webPage = media as? TelegramMediaWebpage, case let .Loaded(content) = webPage.content {
-        var flags: Int32 = 0
-        flags |= 1 << 2
-        if let attribute = attributes.first(where: { $0 is WebpagePreviewMessageAttribute }) as? WebpagePreviewMessageAttribute {
-            if let forceLargeMedia = attribute.forceLargeMedia {
-                if forceLargeMedia {
-                    flags |= 1 << 0
-                } else {
-                    flags |= 1 << 1
-                }
-            }
-        }
-        return .single(.content(PendingMessageUploadedContentAndReuploadInfo(content: .media(.inputMediaWebPage(.init(flags: flags, url: content.url)), text), reuploadInfo: nil, cacheReferenceKey: nil)))
+        let inputWebPage = ayuInputMediaWebPage(url: content.url, attributes: attributes)
+        return .single(.content(PendingMessageUploadedContentAndReuploadInfo(content: .media(inputWebPage, text), reuploadInfo: nil, cacheReferenceKey: nil)))
     } else {
         return nil
     }

@@ -30,6 +30,10 @@ public enum TranslationTone: String {
 }
 
 func _internal_translate(network: Network, text: String, toLang: String, entities: [MessageTextEntity] = [], tone: TranslationTone = .neutral, peer: Api.InputPeer? = nil, messageId: Int32? = nil) -> Signal<(String, [MessageTextEntity])?, TranslationError> {
+    if ayuUsesCustomHttpTranslator(), (!text.isEmpty || peer == nil || messageId == nil) {
+        return ayuTranslateSingleSignal(text: text, entities: entities, toLang: toLang)
+    }
+
     var flags: Int32 = 0
 
     if tone != .neutral {
@@ -45,7 +49,7 @@ func _internal_translate(network: Network, text: String, toLang: String, entitie
         apiText = [.textWithEntities(.init(text: text, entities: apiEntitiesFromMessageTextEntities(entities, associatedPeers: SimpleDictionary())))]
     }
 
-    return network.request(Api.functions.messages.translateText(flags: flags, peer: peer, id: messageId.flatMap { [$0] }, text: apiText, toLang: toLang, tone: tone.rawValue))
+    let mtprotoSignal = network.request(Api.functions.messages.translateText(flags: flags, peer: peer, id: messageId.flatMap { [$0] }, text: apiText, toLang: toLang, tone: tone.rawValue))
     |> mapError { error -> TranslationError in
         if error.errorDescription.hasPrefix("FLOOD_WAIT") {
             return .limitExceeded
@@ -75,6 +79,19 @@ func _internal_translate(network: Network, text: String, toLang: String, entitie
             }
         }
     }
+
+    if ayuUsesNativeTranslator(), !text.isEmpty, let nativeSignal = ayuTranslateSingleNativeSignal(text: text, toLang: toLang) {
+        return nativeSignal
+        |> castError(TranslationError.self)
+        |> mapToSignal { translated -> Signal<(String, [MessageTextEntity])?, TranslationError> in
+            if let translated {
+                return .single(translated)
+            }
+            return mtprotoSignal
+        }
+    }
+
+    return mtprotoSignal
 }
 
 func _internal_composeMessageWithAI(account: Account, text: String, entities: [MessageTextEntity], proofread: Bool = false, translateToLang: String? = nil, changeStyle: TelegramComposeAIMessageMode.CloudStyle.Reference? = nil, emojify: Bool = false) -> Signal<(String, [MessageTextEntity]), TranslationError> {
@@ -173,6 +190,10 @@ func _internal_composeRichMessageWithAI(account: Account, instantPage: InstantPa
 }
 
 func _internal_translateTexts(network: Network, texts: [(String, [MessageTextEntity])], toLang: String, tone: TranslationTone = .neutral) -> Signal<[(String, [MessageTextEntity])], TranslationError> {
+    if ayuUsesCustomHttpTranslator() {
+        return ayuTranslateTextsSignal(texts: texts, toLang: toLang)
+    }
+
     var flags: Int32 = 0
     flags |= (1 << 1)
     
@@ -348,44 +369,18 @@ private func _internal_translateMessagesByPeerId(account: Account, peerId: Engin
         let msgs: Signal<Api.messages.TranslatedText?, TranslationError>
         if id.isEmpty {
             msgs = .single(nil)
+        } else if ayuUsesCustomHttpTranslator() {
+            msgs = ayuTranslateMessagesByPeerIdSignal(
+                account: account,
+                peerId: peerId,
+                plainMessageIds: plainMessageIds,
+                fromLang: fromLang,
+                toLang: toLang
+            )
         } else {
-            if enableLocalIfPossible, let engineExperimentalInternalTranslationService, let fromLang {
-                msgs = account.postbox.transaction { transaction -> [MessageId: String] in
-                    var texts: [MessageId: String] = [:]
-                    for messageId in plainMessageIds {
-                        if let message = transaction.getMessage(messageId) {
-                            texts[message.id] = message.text
-                        }
-                    }
-                    return texts
-                }
-                |> castError(TranslationError.self)
-                |> mapToSignal { messageTexts -> Signal<Api.messages.TranslatedText?, TranslationError> in
-                    var mappedTexts: [AnyHashable: String] = [:]
-                    for (id, text) in messageTexts {
-                        mappedTexts[AnyHashable(id)] = text
-                    }
-                    return engineExperimentalInternalTranslationService.translate(texts: mappedTexts, fromLang: fromLang, toLang: toLang)
-                    |> castError(TranslationError.self)
-                    |> mapToSignal { resultTexts -> Signal<Api.messages.TranslatedText?, TranslationError> in
-                        guard let resultTexts else {
-                            return .fail(.generic)
-                        }
-                        var result: [Api.TextWithEntities] = []
-                        for messageId in plainMessageIds {
-                            if let text = resultTexts[AnyHashable(messageId)] {
-                                result.append(.textWithEntities(.init(text: text, entities: [])))
-                            } else if let text = messageTexts[messageId] {
-                                result.append(.textWithEntities(.init(text: text, entities: [])))
-                            } else {
-                                result.append(.textWithEntities(.init(text: "", entities: [])))
-                            }
-                        }
-                        return .single(.translateResult(.init(result: result)))
-                    }
-                }
-            } else {
-                msgs = account.network.request(Api.functions.messages.translateText(flags: flags, peer: inputPeer, id: id, text: nil, toLang: toLang, tone: tone != .neutral ? tone.rawValue : nil))
+            let requestFlags = flags
+            func makeMtprotoRequest() -> Signal<Api.messages.TranslatedText?, TranslationError> {
+                return account.network.request(Api.functions.messages.translateText(flags: requestFlags, peer: inputPeer, id: id, text: nil, toLang: toLang, tone: tone != .neutral ? tone.rawValue : nil))
                 |> map(Optional.init)
                 |> mapError { error -> TranslationError in
                     if error.errorDescription.hasPrefix("FLOOD_WAIT") {
@@ -402,6 +397,61 @@ private func _internal_translateMessagesByPeerId(account: Account, peerId: Engin
                         return .generic
                     }
                 }
+            }
+            let usesNativeTranslator = ayuUsesNativeTranslator()
+            let effectiveEnableLocal = enableLocalIfPossible || usesNativeTranslator
+            if effectiveEnableLocal, let engineExperimentalInternalTranslationService {
+                msgs = account.postbox.transaction { transaction -> [MessageId: String] in
+                    var texts: [MessageId: String] = [:]
+                    for messageId in plainMessageIds {
+                        if let message = transaction.getMessage(messageId) {
+                            texts[message.id] = message.text
+                        }
+                    }
+                    return texts
+                }
+                |> castError(TranslationError.self)
+                |> mapToSignal { messageTexts -> Signal<Api.messages.TranslatedText?, TranslationError> in
+                    let effectiveFromLang: String?
+                    if let fromLang {
+                        effectiveFromLang = fromLang
+                    } else if usesNativeTranslator {
+                        let sampleText = plainMessageIds.compactMap { messageTexts[$0] }.first(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) ?? ""
+                        effectiveFromLang = ayuDetectLanguageCode(for: sampleText)
+                    } else {
+                        effectiveFromLang = nil
+                    }
+                    guard let effectiveFromLang else {
+                        return makeMtprotoRequest()
+                    }
+                    var mappedTexts: [AnyHashable: String] = [:]
+                    for (id, text) in messageTexts {
+                        mappedTexts[AnyHashable(id)] = text
+                    }
+                    return engineExperimentalInternalTranslationService.translate(texts: mappedTexts, fromLang: effectiveFromLang, toLang: toLang)
+                    |> castError(TranslationError.self)
+                    |> mapToSignal { resultTexts -> Signal<Api.messages.TranslatedText?, TranslationError> in
+                        guard let resultTexts else {
+                            if usesNativeTranslator {
+                                return makeMtprotoRequest()
+                            }
+                            return .fail(.generic)
+                        }
+                        var result: [Api.TextWithEntities] = []
+                        for messageId in plainMessageIds {
+                            if let text = resultTexts[AnyHashable(messageId)] {
+                                result.append(.textWithEntities(.init(text: text, entities: [])))
+                            } else if let text = messageTexts[messageId] {
+                                result.append(.textWithEntities(.init(text: text, entities: [])))
+                            } else {
+                                result.append(.textWithEntities(.init(text: "", entities: [])))
+                            }
+                        }
+                        return .single(.translateResult(.init(result: result)))
+                    }
+                }
+            } else {
+                msgs = makeMtprotoRequest()
             }
         }
         
@@ -863,6 +913,12 @@ public enum TelegramAIComposeMessageError {
 }
 
 func _internal_composeAIMessage(account: Account, text: ComposedRichMessage, mode: TelegramComposeAIMessageMode) -> Signal<TelegramAIComposeMessageResult, TelegramAIComposeMessageError> {
+    if case let .translate(toLanguage, false, .neutral) = mode,
+       case let .plain(plainText, plainEntities) = text,
+       ayuUsesCustomHttpTranslator() {
+        return ayuComposeAITranslateSignal(text: plainText, entities: plainEntities, toLang: toLanguage)
+    }
+
     var flags: Int32 = 0
     var translateToLang: String?
     var changeTone: Api.InputAiComposeTone?

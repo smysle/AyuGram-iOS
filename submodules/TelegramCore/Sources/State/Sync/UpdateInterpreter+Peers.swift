@@ -130,6 +130,8 @@ extension UpdateInterpreter {
     
     mutating func applyPeerBlocked(_ updatePeerBlockedData: Api.Update.Cons_updatePeerBlocked) {
         let userPeerId = updatePeerBlockedData.peerId.peerId
+        let isBlocked = (updatePeerBlockedData.flags & (1 << 0)) != 0
+        ayuUpdateBlockedPeerCache(accountPeerId: self.accountPeerId, peerId: userPeerId, isBlocked: isBlocked)
         updatedState.updateCachedPeerData(userPeerId, { current in
             let previous: CachedUserData
             if let current = current as? CachedUserData {
@@ -143,7 +145,7 @@ extension UpdateInterpreter {
             } else {
                 userFlags.remove(.isBlockedFromStories)
             }
-            return previous.withUpdatedIsBlocked((updatePeerBlockedData.flags & (1 << 0)) != 0).withUpdatedFlags(userFlags)
+            return previous.withUpdatedIsBlocked(isBlocked).withUpdatedFlags(userFlags)
         })
     }
     

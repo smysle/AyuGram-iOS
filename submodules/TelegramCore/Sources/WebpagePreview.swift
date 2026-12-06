@@ -40,6 +40,7 @@ public enum WebpagePreviewWithProgressResult {
 }
 
 public func webpagePreviewWithProgress(account: Account, urls: [String], webpageId: MediaId? = nil, forPeerId: PeerId? = nil) -> Signal<WebpagePreviewWithProgressResult, NoError> {
+    let urls = forPeerId?.namespace == Namespaces.Peer.SecretChat ? urls : ayuRewriteLinkPreviewUrlsIfEnabled(urls)
     return account.postbox.transaction { transaction -> Signal<WebpagePreviewWithProgressResult, NoError> in
         if let webpageId = webpageId, let webpage = transaction.getMedia(webpageId) as? TelegramMediaWebpage, let url = webpage.content.url {
             var sourceUrl = url

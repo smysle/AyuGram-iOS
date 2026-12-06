@@ -1298,6 +1298,7 @@ public class Account {
     private let managedServiceViewsActionDisposable = MetaDisposable()
     private let managedOperationsDisposable = DisposableSet()
     private var storageSettingsDisposable: Disposable?
+    private var ayuBlockedPeersSyncDisposable: Disposable?
     private var automaticCacheEvictionContext: AutomaticCacheEvictionContext?
     
     private var taskManager: AccountTaskManager?
@@ -1670,6 +1671,7 @@ public class Account {
         #endif
         if !supplementary {
             self.managedOperationsDisposable.add(managedNetworkTelemetryReports(postbox: postbox, network: network).start())
+            self.ayuBlockedPeersSyncDisposable = ayuSyncBlockedPeersIfNeeded(postbox: postbox, network: network, accountPeerId: peerId)
         }
 
         if !supplementary {
@@ -1713,6 +1715,7 @@ public class Account {
         self.managedServiceViewsActionDisposable.dispose()
         self.managedOperationsDisposable.dispose()
         self.storageSettingsDisposable?.dispose()
+        self.ayuBlockedPeersSyncDisposable?.dispose()
         self.smallLogPostDisposable.dispose()
         self.networkTypeDisposable?.dispose()
     }
