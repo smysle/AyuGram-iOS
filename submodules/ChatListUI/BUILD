@@ -137,6 +137,8 @@ swift_library(
         "//submodules/TelegramUI/Components/AvatarComponent",
         "//submodules/TelegramUI/Components/PeerManagement/OwnershipTransferController",
         "//submodules/TelegramUI/Components/GlassControls",
+        "//submodules/AyuSettings:AyuSettings",
+        "//submodules/AyuCore:AyuCore",
     ],
     visibility = [
         "//visibility:public",

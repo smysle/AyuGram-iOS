@@ -4,6 +4,7 @@ import SwiftSignalKit
 import TelegramCore
 import AccountContext
 import TelegramUIPreferences
+import AyuSettings
 
 public struct ChatTranslationState: Codable, Equatable {
     enum CodingKeys: String, CodingKey {
@@ -289,15 +290,24 @@ public func translateMessageIds(context: AccountContext, messageIds: [EngineMess
             }
         }
         
-        let translationConfiguration = TranslationConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
+        let ayuProvider = AyuSettingsManager.shared.currentConfiguration.translationProvider
         var enableLocalIfPossible = false
-        switch translationConfiguration.auto {
-        case .system:
+        if ayuProvider == "native" {
             if #available(iOS 18.0, *) {
                 enableLocalIfPossible = true
             }
-        default:
-            break
+        } else if ayuProvider == "telegram" {
+            let translationConfiguration = TranslationConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
+            switch translationConfiguration.auto {
+            case .system:
+                if #available(iOS 18.0, *) {
+                    enableLocalIfPossible = true
+                }
+            default:
+                break
+            }
+        } else {
+            enableLocalIfPossible = false
         }
         return context.engine.messages.translateMessages(messageIds: messageIdsToTranslate, fromLang: fromLang, toLang: toLang, enableLocalIfPossible: enableLocalIfPossible)
         |> `catch` { _ -> Signal<Never, NoError> in

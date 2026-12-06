@@ -18,6 +18,19 @@ import TranslateUI
 import PremiumUI
 import AlertComponent
 import ContextUI
+import AyuSettings
+
+private func ayuHasActiveCustomChatTranslator() -> Bool {
+    let provider = AyuSettingsManager.shared.currentConfiguration.translationProvider
+    if provider == "native" {
+        if #available(iOS 18.0, *) {
+            return true
+        } else {
+            return false
+        }
+    }
+    return provider != "telegram"
+}
 
 private enum LanguageListSection: ItemListSectionId {
     case translate
@@ -507,6 +520,10 @@ final class LocalizationListControllerNode: ViewControllerTracingNode {
             }
             
             let isPremium = peer?.isPremium ?? false
+            let ayuCustomTranslatorActive = ayuHasActiveCustomChatTranslator()
+            let canTranslateEntireChats = isPremium || ayuCustomTranslatorActive
+            let effectiveTranslateButtonAvailable = translateButtonAvailable || ayuCustomTranslatorActive
+            let effectiveChatTranslationAvailable = chatTranslationAvailable || ayuCustomTranslatorActive
                         
             var entries: [LanguageListEntry] = []
             var activeLanguageCode: String?
@@ -520,7 +537,7 @@ final class LocalizationListControllerNode: ViewControllerTracingNode {
             var ignoredLanguages: [String] = []
             if let translationSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.translationSettings]?.get(TranslationSettings.self) {
                 showTranslate = translationSettings.showTranslate
-                translateChats = isPremium ? translationSettings.translateChats : false
+                translateChats = canTranslateEntireChats ? translationSettings.translateChats : false
                 if let languages = translationSettings.ignoredLanguages {
                     ignoredLanguages = languages
                 } else {
@@ -541,7 +558,7 @@ final class LocalizationListControllerNode: ViewControllerTracingNode {
                     }
                 }
             } else {
-                translateChats = isPremium
+                translateChats = canTranslateEntireChats
                 if let activeLanguage = activeLanguageCode, supportedTranslationLanguages.contains(activeLanguage) {
                     ignoredLanguages = [activeLanguage]
                 }
@@ -555,14 +572,14 @@ final class LocalizationListControllerNode: ViewControllerTracingNode {
             if !localizationListState.availableOfficialLocalizations.isEmpty {
                 strongSelf.currentListState = localizationListState
                 
-                if translateButtonAvailable || chatTranslationAvailable {
+                if effectiveTranslateButtonAvailable || effectiveChatTranslationAvailable {
                     entries.append(.translateTitle(text: presentationData.strings.Localization_TranslateMessages.uppercased()))
                     
-                    if translateButtonAvailable {
+                    if effectiveTranslateButtonAvailable {
                         entries.append(.translate(text: presentationData.strings.Localization_ShowTranslate, value: showTranslate))
                     }
-                    if chatTranslationAvailable {
-                        entries.append(.translateEntire(text: presentationData.strings.Localization_TranslateEntireChat, value: translateChats, locked: !isPremium))
+                    if effectiveChatTranslationAvailable {
+                        entries.append(.translateEntire(text: presentationData.strings.Localization_TranslateEntireChat, value: translateChats, locked: !canTranslateEntireChats))
                     }
                     
                     var value = ""

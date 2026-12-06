@@ -43,6 +43,8 @@ swift_library(
         "//submodules/Speak",
         "//submodules/TelegramUI/Components/Ads/AdsInfoScreen",
         "//submodules/TelegramUI/Components/Ads/AdsReportScreen",
+        "//submodules/AyuSettings:AyuSettings",
+        "//submodules/AyuCore:AyuCore",
     ],
     visibility = [
         "//visibility:public",

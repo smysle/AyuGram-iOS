@@ -23,6 +23,32 @@ import UndoUI
 import NewSessionInfoScreen
 import PresentationDataUtils
 import GlobalControlPanelsContext
+import AyuSettings
+import AyuCore
+
+public func ayuChatListRefreshSignal() -> Signal<Int, NoError> {
+    return Signal { subscriber in
+        let counter = Atomic<Int>(value: 0)
+        subscriber.putNext(0)
+        let center = NotificationCenter.default
+        let names: [Notification.Name] = [
+            AyuFilterManager.didChangeNotification,
+            AyuBlockedPeersCache.didChangeNotification,
+            AyuSettingsManager.didChangeNotification
+        ]
+        let tokens = names.map { name in
+            center.addObserver(forName: name, object: nil, queue: nil) { _ in
+                let next = counter.modify { $0 &+ 1 }
+                subscriber.putNext(next)
+            }
+        }
+        return ActionDisposable {
+            for token in tokens {
+                center.removeObserver(token)
+            }
+        }
+    }
+}
 
 /// A row `.peers` mode lists above the chats.
 public enum ChatListNodeTopPeer: Equatable {
@@ -2462,6 +2488,7 @@ public final class ChatListNode: ListViewImpl {
         let previousChatListFilters = Atomic<[ChatListFilter]?>(value: nil)
         
         let previousAccountIsPremium = Atomic<Bool?>(value: nil)
+        let previousAyuRefreshVersion = Atomic<Int?>(value: nil)
         
         let isSideList = self.isSideList
         // The chat side list's "All Messages" row stands for the parent: Saved Messages or a channel's direct messages.
@@ -2476,10 +2503,11 @@ public final class ChatListNode: ListViewImpl {
             context.engine.data.subscribe(
                 TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId)
             ),
-            sideListParentPeer
+            sideListParentPeer,
+            ayuChatListRefreshSignal()
         )
-        |> map { accountPeer, parentPeer -> ChatListNodeAccountPeerState in
-            return ChatListNodeAccountPeerState(isPremium: accountPeer?.isPremium ?? false, parentPeer: parentPeer)
+        |> map { accountPeer, parentPeer, ayuRefreshVersion -> ChatListNodeAccountPeerState in
+            return ChatListNodeAccountPeerState(isPremium: accountPeer?.isPremium ?? false, parentPeer: parentPeer, ayuRefreshVersion: ayuRefreshVersion)
         }
         |> distinctUntilChanged
         
@@ -2980,6 +3008,9 @@ public final class ChatListNode: ListViewImpl {
                 forceAllUpdated = true
             }
             if accountIsPremium != previousAccountIsPremium.swap(accountIsPremium) {
+                forceAllUpdated = true
+            }
+            if accountIsPremiumAndPeer.ayuRefreshVersion != previousAyuRefreshVersion.swap(accountIsPremiumAndPeer.ayuRefreshVersion) {
                 forceAllUpdated = true
             }
             let presentationData = state.presentationData
@@ -4636,9 +4667,10 @@ private struct ChatListNodeLocationRequest: Equatable {
 private struct ChatListNodeAccountPeerState: Equatable {
     var isPremium: Bool
     var parentPeer: EngineRenderedPeer?
+    var ayuRefreshVersion: Int
 
     static func ==(lhs: ChatListNodeAccountPeerState, rhs: ChatListNodeAccountPeerState) -> Bool {
-        return lhs.isPremium == rhs.isPremium && (lhs.parentPeer == nil) == (rhs.parentPeer == nil) && lhs.parentPeer?.chatOrMonoforumMainPeer?.id == rhs.parentPeer?.chatOrMonoforumMainPeer?.id
+        return lhs.isPremium == rhs.isPremium && lhs.ayuRefreshVersion == rhs.ayuRefreshVersion && (lhs.parentPeer == nil) == (rhs.parentPeer == nil) && lhs.parentPeer?.chatOrMonoforumMainPeer?.id == rhs.parentPeer?.chatOrMonoforumMainPeer?.id
     }
 }
 

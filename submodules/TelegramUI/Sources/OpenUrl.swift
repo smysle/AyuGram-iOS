@@ -17,6 +17,8 @@ import UrlWhitelist
 import OpenUserGeneratedUrl
 import DebugSettingsUI
 import MessageWidget
+import AyuSettings
+import AyuCore
 
 public struct ParsedSecureIdUrl {
     public let peerId: EnginePeer.Id
@@ -361,22 +363,28 @@ private func makeTelegramUrl(_ path: String, queryItems: [URLQueryItem] = []) ->
 }
 
 func openExternalUrlImpl(context: AccountContext, urlContext: OpenURLContext, url: String, forceExternal: Bool, presentationData: PresentationData, navigationController: NavigationController?, dismissInput: @escaping () -> Void) {
+    let trimmedUrl = url.trimmingCharacters(in: .whitespacesAndNewlines)
+    if AyuUrlHygiene.hasExplicitUriScheme(trimmedUrl) && AyuUrlHygiene.isUnsafeExternalUrl(trimmedUrl) {
+        return
+    }
+    let ayuConfig = AyuSettingsManager.shared.currentConfiguration
+    let effectiveUrl = ayuConfig.stripUrlTrackingParams ? AyuUrlHygiene.stripTrackingParams(url) : url
     // A login part hides the host a link opens (see `externalUrlWithLoginPart`). Every external link leaves through
     // here, whoever opens it, so here it is confirmed, unless a prompt that showed the real host was just accepted.
-    if let loginPartUrl = externalUrlWithLoginPart(url), !consumeLoginPartConfirmation(loginPartUrl) {
+    if let loginPartUrl = externalUrlWithLoginPart(effectiveUrl), !consumeLoginPartConfirmation(loginPartUrl) {
         let controller = openLinkConfirmationController(
             context: context,
             presentationData: presentationData,
             updatedPresentationData: .single(presentationData),
             displayUrl: urlRemovingLoginPart(loginPartUrl).absoluteString,
             open: {
-                openCheckedExternalUrl(context: context, urlContext: urlContext, url: url, forceExternal: forceExternal, presentationData: presentationData, navigationController: navigationController, dismissInput: dismissInput)
+                openCheckedExternalUrl(context: context, urlContext: urlContext, url: effectiveUrl, forceExternal: forceExternal, presentationData: presentationData, navigationController: navigationController, dismissInput: dismissInput)
             }
         )
         context.sharedContext.presentGlobalController(controller, nil)
         return
     }
-    openCheckedExternalUrl(context: context, urlContext: urlContext, url: url, forceExternal: forceExternal, presentationData: presentationData, navigationController: navigationController, dismissInput: dismissInput)
+    openCheckedExternalUrl(context: context, urlContext: urlContext, url: effectiveUrl, forceExternal: forceExternal, presentationData: presentationData, navigationController: navigationController, dismissInput: dismissInput)
 }
 
 private func openCheckedExternalUrl(context: AccountContext, urlContext: OpenURLContext, url: String, forceExternal: Bool, presentationData: PresentationData, navigationController: NavigationController?, dismissInput: @escaping () -> Void) {

@@ -63,6 +63,326 @@ func isUndisplayedForumTopicRoot(_ message: Message, location: ChatLocation, add
     return false
 }
 
+private func ayuSignedDialogId(for peerId: PeerId) -> Int64? {
+    switch peerId.namespace {
+    case Namespaces.Peer.CloudUser:
+        return AyuDialogId.user(peerId.id._internalGetInt64Value()).dialogId
+    case Namespaces.Peer.CloudGroup:
+        return AyuDialogId.basicGroup(peerId.id._internalGetInt64Value()).dialogId
+    case Namespaces.Peer.CloudChannel:
+        return AyuDialogId.channel(peerId.id._internalGetInt64Value()).dialogId
+    default:
+        return nil
+    }
+}
+
+private func ayuIsBroadcastChannel(_ peer: Peer?) -> Bool {
+    if let channel = peer as? TelegramChannel, case .broadcast = channel.info {
+        return true
+    }
+    return false
+}
+
+private func ayuIsEmojiOnlyText(_ text: String) -> Bool {
+    var hasEmoji = false
+    for character in text {
+        if character.isWhitespace || character.isNewline {
+            continue
+        }
+        let scalars = character.unicodeScalars
+        guard let first = scalars.first else {
+            return false
+        }
+        if scalars.contains(where: { $0.value == 0xFE0E }) {
+            return false
+        }
+        let isEmoji: Bool
+        if first.properties.isEmojiPresentation {
+            isEmoji = true
+        } else if scalars.count > 1,
+                  first.properties.isEmoji,
+                  scalars.contains(where: { $0.value == 0xFE0F || $0.value == 0x20E3 || $0.value == 0x200D }) {
+            isEmoji = true
+        } else if first.properties.isEmoji && first.value > 0x238C {
+            isEmoji = true
+        } else {
+            isEmoji = false
+        }
+        if !isEmoji {
+            return false
+        }
+        hasEmoji = true
+    }
+    return hasEmoji
+}
+
+private func ayuMessageTypeCode(for message: Message) -> Int {
+    if message.attributes.contains(where: { $0 is RichTextMessageAttribute }) {
+        return AyuMessageTypeCode.article.rawValue
+    }
+
+    for media in message.media {
+        if let action = media as? TelegramMediaAction {
+            switch action.action {
+            case .photoUpdated:
+                return AyuMessageTypeCode.actionPhoto.rawValue
+            case .phoneCall, .groupPhoneCall, .conferenceCall:
+                return AyuMessageTypeCode.phoneCall.rawValue
+            case .giftPremium:
+                return AyuMessageTypeCode.giftPremium.rawValue
+            case .giftCode:
+                return AyuMessageTypeCode.giftPremiumChannel.rawValue
+            case .suggestedProfilePhoto:
+                return AyuMessageTypeCode.suggestPhoto.rawValue
+            case .setChatWallpaper, .setSameChatWallpaper:
+                return AyuMessageTypeCode.actionWallpaper.rawValue
+            case .giveawayLaunched:
+                return AyuMessageTypeCode.giveaway.rawValue
+            case .joinedChannel:
+                return AyuMessageTypeCode.joinedChannel.rawValue
+            case .giveawayResults:
+                return AyuMessageTypeCode.giveawayResults.rawValue
+            case .giftStars, .prizeStars, .starGift, .starGiftUnique:
+                return AyuMessageTypeCode.giftStars.rawValue
+            case .setChatTheme:
+                return AyuMessageTypeCode.giftThemeUpdate.rawValue
+            case .suggestedBirthday:
+                return AyuMessageTypeCode.suggestBirthday.rawValue
+            case .starGiftPurchaseOffer:
+                return AyuMessageTypeCode.giftOffer.rawValue
+            case .starGiftPurchaseOfferDeclined:
+                return AyuMessageTypeCode.giftOfferRejected.rawValue
+            case .communityChanged:
+                return AyuMessageTypeCode.communityChanged.rawValue
+            default:
+                return AyuMessageTypeCode.dateOrService.rawValue
+            }
+        } else if media is TelegramMediaImage {
+            return AyuMessageTypeCode.photo.rawValue
+        } else if let file = media as? TelegramMediaFile {
+            if file.isVoice {
+                return AyuMessageTypeCode.voice.rawValue
+            } else if file.isInstantVideo {
+                return AyuMessageTypeCode.roundVideo.rawValue
+            } else if file.isAnimatedSticker || file.isVideoSticker {
+                return AyuMessageTypeCode.animatedSticker.rawValue
+            } else if file.isSticker {
+                return AyuMessageTypeCode.sticker.rawValue
+            } else if file.isAnimated {
+                return AyuMessageTypeCode.gif.rawValue
+            } else if file.isVideo {
+                return AyuMessageTypeCode.video.rawValue
+            } else if file.isMusic {
+                return AyuMessageTypeCode.music.rawValue
+            } else {
+                return AyuMessageTypeCode.file.rawValue
+            }
+        } else if media is TelegramMediaMap {
+            return AyuMessageTypeCode.geo.rawValue
+        } else if media is TelegramMediaContact {
+            return AyuMessageTypeCode.contact.rawValue
+        } else if media is TelegramMediaDice {
+            return AyuMessageTypeCode.animatedSticker.rawValue
+        } else if media is TelegramMediaPoll || media is TelegramMediaTodo {
+            return AyuMessageTypeCode.poll.rawValue
+        } else if let invoice = media as? TelegramMediaInvoice {
+            if invoice.extendedMedia != nil {
+                return AyuMessageTypeCode.extendedMediaPreview.rawValue
+            }
+        } else if let story = media as? TelegramMediaStory {
+            return story.isMention ? AyuMessageTypeCode.storyMention.rawValue : AyuMessageTypeCode.story.rawValue
+        } else if media is TelegramMediaGiveaway {
+            return AyuMessageTypeCode.giveaway.rawValue
+        } else if media is TelegramMediaGiveawayResults {
+            return AyuMessageTypeCode.giveawayResults.rawValue
+        } else if media is TelegramMediaPaidContent {
+            return AyuMessageTypeCode.paidMedia.rawValue
+        } else if let webpage = media as? TelegramMediaWebpage {
+            if case let .Loaded(content) = webpage.content, content.instantPage != nil {
+                return AyuMessageTypeCode.article.rawValue
+            }
+        }
+    }
+
+    if message.media.isEmpty && !message.text.isEmpty && ayuIsEmojiOnlyText(message.text) {
+        return AyuMessageTypeCode.emojis.rawValue
+    }
+
+    return AyuMessageTypeCode.text.rawValue
+}
+
+private func ayuSnapshotMessageTypeCode(for mediaType: String?, text: String = "") -> Int {
+    guard let mediaType = mediaType?.lowercased(), !mediaType.isEmpty else {
+        if !text.isEmpty && ayuIsEmojiOnlyText(text) {
+            return AyuMessageTypeCode.emojis.rawValue
+        }
+        return AyuMessageTypeCode.text.rawValue
+    }
+    switch mediaType {
+    case "photo":
+        return AyuMessageTypeCode.photo.rawValue
+    case "voice":
+        return AyuMessageTypeCode.voice.rawValue
+    case "video":
+        return AyuMessageTypeCode.video.rawValue
+    case "geo", "location":
+        return AyuMessageTypeCode.geo.rawValue
+    case "round", "roundvideo", "round_video":
+        return AyuMessageTypeCode.roundVideo.rawValue
+    case "gif":
+        return AyuMessageTypeCode.gif.rawValue
+    case "document", "file":
+        return AyuMessageTypeCode.file.rawValue
+    case "contact":
+        return AyuMessageTypeCode.contact.rawValue
+    case "sticker":
+        return AyuMessageTypeCode.sticker.rawValue
+    case "dice", "animatedsticker", "animated_sticker":
+        return AyuMessageTypeCode.animatedSticker.rawValue
+    case "audio", "music":
+        return AyuMessageTypeCode.music.rawValue
+    case "poll":
+        return AyuMessageTypeCode.poll.rawValue
+    case "story":
+        return AyuMessageTypeCode.story.rawValue
+    default:
+        return AyuMessageTypeCode.text.rawValue
+    }
+}
+
+private func ayuFilterInput(
+    for message: Message,
+    accountPeerId: PeerId,
+    chatDialogId: Int64,
+    isBroadcastChannel: Bool,
+    isForumChat: Bool,
+    location: ChatLocation
+) -> AyuFilterMessageInput {
+    let accountUserId = accountPeerId.id._internalGetInt64Value()
+    let isOutgoing = !message.effectivelyIncoming(accountPeerId)
+
+    let authorDialogId = message.author.flatMap { ayuSignedDialogId(for: $0.id) }
+    let authorIsUser = message.author is TelegramUser
+    let authorIsBroadcastChannel = ayuIsBroadcastChannel(message.author)
+
+    let forwardedAuthor = message.forwardInfo?.author ?? message.forwardInfo?.source
+    let forwardedAuthorDialogId = forwardedAuthor.flatMap { ayuSignedDialogId(for: $0.id) }
+    let forwardedAuthorIsUser = forwardedAuthor is TelegramUser
+    let forwardedAuthorIsBroadcastChannel = ayuIsBroadcastChannel(forwardedAuthor)
+
+    var viaBotDialogId: Int64?
+    var replyAttribute: ReplyMessageAttribute?
+    var replyMarkupAttribute: ReplyMarkupMessageAttribute?
+    for attribute in message.attributes {
+        if viaBotDialogId == nil, let inlineBot = attribute as? InlineBotMessageAttribute, let botPeerId = inlineBot.peerId {
+            viaBotDialogId = ayuSignedDialogId(for: botPeerId)
+        } else if replyAttribute == nil, let reply = attribute as? ReplyMessageAttribute {
+            replyAttribute = reply
+        } else if replyMarkupAttribute == nil, let markup = attribute as? ReplyMarkupMessageAttribute {
+            replyMarkupAttribute = markup
+        }
+    }
+
+    var replyAuthorDialogId: Int64?
+    var replyAuthorIsUser = false
+    var replyAuthorIsBroadcastChannel = false
+    if let reply = replyAttribute {
+        var isImplicitForumTopicReply = false
+        if case let .replyThread(thread) = location,
+           thread.isForumPost,
+           reply.messageId.peerId == thread.peerId,
+           Int64(reply.messageId.id) == thread.threadId,
+           reply.quote == nil {
+            isImplicitForumTopicReply = true
+        } else if isForumChat,
+                  reply.messageId.peerId == message.id.peerId,
+                  let threadId = message.threadId,
+                  Int64(reply.messageId.id) == threadId,
+                  reply.quote == nil {
+            isImplicitForumTopicReply = true
+        }
+        if !isImplicitForumTopicReply,
+           let replyAuthor = message.associatedMessages[reply.messageId]?.author {
+            replyAuthorDialogId = ayuSignedDialogId(for: replyAuthor.id)
+            replyAuthorIsUser = replyAuthor is TelegramUser
+            replyAuthorIsBroadcastChannel = ayuIsBroadcastChannel(replyAuthor)
+        }
+    }
+
+    var entityUrls: [String] = []
+    if let entities = message.textEntitiesAttribute?.entities, !entities.isEmpty {
+        let nsText = message.text as NSString
+        let utf16Length = nsText.length
+        for entity in entities {
+            switch entity.type {
+            case .Url:
+                let start = max(0, min(entity.range.lowerBound, utf16Length))
+                let end = max(start, min(entity.range.upperBound, utf16Length))
+                if end > start {
+                    let extracted = nsText.substring(with: NSRange(location: start, length: end - start))
+                    if !extracted.isEmpty {
+                        entityUrls.append(extracted)
+                    }
+                }
+            case let .TextUrl(url):
+                if !url.isEmpty {
+                    entityUrls.append(url)
+                }
+            default:
+                break
+            }
+        }
+    }
+
+    var replyMarkupButtons: [(text: String, data: String)] = []
+    if let markup = replyMarkupAttribute {
+        for row in markup.rows {
+            for button in row.buttons {
+                let dataString: String
+                switch button.action {
+                case let .url(url):
+                    dataString = url
+                case let .urlAuth(url, _):
+                    dataString = url
+                case let .openWebView(url, _):
+                    dataString = url
+                case let .callback(_, data):
+                    dataString = String(data: data.makeData(), encoding: .utf8) ?? ""
+                case let .switchInline(_, query, _):
+                    dataString = query
+                case let .copyText(payload):
+                    dataString = payload
+                default:
+                    dataString = ""
+                }
+                replyMarkupButtons.append((text: button.title, data: dataString))
+            }
+        }
+    }
+
+    return AyuFilterMessageInput(
+        accountUserId: accountUserId,
+        dialogId: chatDialogId,
+        isBroadcastChannel: isBroadcastChannel,
+        messageId: Int64(message.id.id),
+        isOutgoing: isOutgoing,
+        authorDialogId: authorDialogId,
+        authorIsUser: authorIsUser,
+        authorIsBroadcastChannel: authorIsBroadcastChannel,
+        forwardedAuthorDialogId: forwardedAuthorDialogId,
+        forwardedAuthorIsUser: forwardedAuthorIsUser,
+        forwardedAuthorIsBroadcastChannel: forwardedAuthorIsBroadcastChannel,
+        viaBotDialogId: viaBotDialogId,
+        replyAuthorDialogId: replyAuthorDialogId,
+        replyAuthorIsUser: replyAuthorIsUser,
+        replyAuthorIsBroadcastChannel: replyAuthorIsBroadcastChannel,
+        text: message.text,
+        entityUrls: entityUrls,
+        replyMarkupButtons: replyMarkupButtons,
+        messageTypeCode: ayuMessageTypeCode(for: message)
+    )
+}
+
 func chatHistoryEntriesForView(
     currentState: ChatHistoryEntriesForViewState,
     context: AccountContext,
@@ -170,6 +490,38 @@ func chatHistoryEntriesForView(
         }
     }
     
+    let ayuConfig = AyuSettingsManager.shared.currentConfiguration
+    let ayuChatDialogId: Int64? = location.peerId.flatMap { ayuSignedDialogId(for: $0) }
+    let ayuIsBroadcastChat = ayuIsBroadcastChannel(chatPeer)
+    let ayuIsForumChat = chatPeer?.isForum ?? false
+    let ayuFiltersActive = ayuConfig.filtersEnabled
+        && ayuChatDialogId.map { !AyuFilterManager.shared.isShowingFilteredMessages(forDialogId: $0) } ?? false
+    var ayuGroupedFilterInputs: [Int64: [AyuFilterMessageInput]] = [:]
+    var ayuGroupedHideDecisions: [Int64: Bool] = [:]
+    if ayuFiltersActive, let chatDialogId = ayuChatDialogId {
+        let accountPeerId = context.account.peerId
+        for entry in view.entries {
+            let candidate = entry.message.withAppliedEphemeralReplacementMessage()
+            if pendingRemovedMessages.contains(candidate.id) {
+                continue
+            }
+            if let groupingKey = candidate.groupingKey {
+                let input = ayuFilterInput(
+                    for: candidate,
+                    accountPeerId: accountPeerId,
+                    chatDialogId: chatDialogId,
+                    isBroadcastChannel: ayuIsBroadcastChat,
+                    isForumChat: ayuIsForumChat,
+                    location: location
+                )
+                ayuGroupedFilterInputs[groupingKey, default: []].append(input)
+            }
+        }
+        for key in ayuGroupedFilterInputs.keys {
+            ayuGroupedFilterInputs[key]?.sort { $0.messageId < $1.messageId }
+        }
+    }
+
     var count = 0
     loop: for entry in view.entries {
         var message = entry.message.withAppliedEphemeralReplacementMessage()
@@ -182,6 +534,49 @@ func chatHistoryEntriesForView(
         
         if pendingRemovedMessages.contains(message.id) {
             continue
+        }
+
+        if ayuFiltersActive, let chatDialogId = ayuChatDialogId {
+            let shouldHide: Bool
+            if let groupingKey = message.groupingKey,
+               let sortedSiblings = ayuGroupedFilterInputs[groupingKey],
+               let primary = sortedSiblings.first {
+                if let cached = ayuGroupedHideDecisions[groupingKey] {
+                    shouldHide = cached
+                } else {
+                    let decision = AyuFilterManager.shared.shouldHide(
+                        primary,
+                        groupInputs: Array(sortedSiblings.dropFirst()),
+                        configuration: ayuConfig
+                    )
+                    ayuGroupedHideDecisions[groupingKey] = decision
+                    shouldHide = decision
+                }
+            } else {
+                let input = ayuFilterInput(
+                    for: message,
+                    accountPeerId: context.account.peerId,
+                    chatDialogId: chatDialogId,
+                    isBroadcastChannel: ayuIsBroadcastChat,
+                    isForumChat: ayuIsForumChat,
+                    location: location
+                )
+                shouldHide = AyuFilterManager.shared.shouldHide(
+                    input,
+                    groupInputs: [],
+                    configuration: ayuConfig
+                )
+            }
+            if shouldHide {
+                continue loop
+            }
+        }
+
+        if ayuConfig.filterZalgo && !message.text.isEmpty {
+            let filteredText = AyuZalgoFilter.filter(message.text)
+            if filteredText != message.text {
+                message = message.withUpdatedText(filteredText)
+            }
         }
         
         if case let .replyThread(replyThreadMessage) = location, replyThreadMessage.isForumPost {
@@ -369,7 +764,7 @@ func chatHistoryEntriesForView(
         ayuSubjectAllowsDeletedProjection = false
     }
 
-    if AyuSettingsManager.shared.currentConfiguration.saveDeletedMessages,
+    if ayuConfig.saveDeletedMessages,
        !historyAppearsCleared,
        !isMusicPlaylist,
        ayuSubjectAllowsDeletedProjection,
@@ -469,6 +864,62 @@ func chatHistoryEntriesForView(
                     limit: 200
                 )) ?? []
 
+                let shouldFilterDeletedSnapshots = ayuConfig.filtersEnabled
+                    && !AyuFilterManager.shared.isShowingFilteredMessages(forDialogId: dialogId)
+                var groupedSnapshotInputs: [Int64: [AyuFilterMessageInput]] = [:]
+                var groupedSnapshotHideDecisions: [Int64: Bool] = [:]
+                if shouldFilterDeletedSnapshots {
+                    for snapshot in snapshots where snapshot.groupedId != 0 {
+                        if snapshot.messageId <= 0 || snapshot.messageId > Int64(Int32.max) || existingCloudIds.contains(snapshot.messageId) {
+                            continue
+                        }
+                        let snapshotMessageId = MessageId(
+                            peerId: peerId,
+                            namespace: Namespaces.Message.Cloud,
+                            id: Int32(clamping: snapshot.messageId)
+                        )
+                        if pendingRemovedMessages.contains(snapshotMessageId) {
+                            continue
+                        }
+                        let snapAuthorDialogId: Int64?
+                        let snapAuthorIsUser: Bool
+                        let snapAuthorIsBroadcast: Bool
+                        if snapshot.isOutgoing {
+                            snapAuthorDialogId = userId
+                            snapAuthorIsUser = true
+                            snapAuthorIsBroadcast = false
+                        } else if let chatPeer = chatPeer, snapshot.fromId == chatPeer.id.id._internalGetInt64Value() {
+                            snapAuthorDialogId = ayuSignedDialogId(for: chatPeer.id)
+                            snapAuthorIsUser = chatPeer is TelegramUser
+                            snapAuthorIsBroadcast = ayuIsBroadcastChannel(chatPeer)
+                        } else if snapshot.fromId > 0 {
+                            snapAuthorDialogId = AyuDialogId.user(snapshot.fromId).dialogId
+                            snapAuthorIsUser = true
+                            snapAuthorIsBroadcast = false
+                        } else {
+                            snapAuthorDialogId = chatPeer.flatMap { ayuSignedDialogId(for: $0.id) }
+                            snapAuthorIsUser = chatPeer is TelegramUser
+                            snapAuthorIsBroadcast = ayuIsBroadcastChannel(chatPeer)
+                        }
+                        let groupInput = AyuFilterMessageInput(
+                            accountUserId: userId,
+                            dialogId: dialogId,
+                            isBroadcastChannel: ayuIsBroadcastChat,
+                            messageId: snapshot.messageId,
+                            isOutgoing: snapshot.isOutgoing,
+                            authorDialogId: snapAuthorDialogId,
+                            authorIsUser: snapAuthorIsUser,
+                            authorIsBroadcastChannel: snapAuthorIsBroadcast,
+                            text: snapshot.text,
+                            messageTypeCode: ayuSnapshotMessageTypeCode(for: snapshot.mediaType, text: snapshot.text)
+                        )
+                        groupedSnapshotInputs[snapshot.groupedId, default: []].append(groupInput)
+                    }
+                    for key in groupedSnapshotInputs.keys {
+                        groupedSnapshotInputs[key]?.sort { $0.messageId < $1.messageId }
+                    }
+                }
+
                 var appendedDeleted = false
                 for snapshot in snapshots {
                     if snapshot.messageId <= 0 || snapshot.messageId > Int64(Int32.max) {
@@ -552,6 +1003,46 @@ func chatHistoryEntriesForView(
                         author = chatPeer
                     }
 
+                    if shouldFilterDeletedSnapshots {
+                        let shouldHideSnapshot: Bool
+                        if snapshot.groupedId != 0,
+                           let sortedSiblings = groupedSnapshotInputs[snapshot.groupedId],
+                           let primary = sortedSiblings.first {
+                            if let cached = groupedSnapshotHideDecisions[snapshot.groupedId] {
+                                shouldHideSnapshot = cached
+                            } else {
+                                let decision = AyuFilterManager.shared.shouldHide(
+                                    primary,
+                                    groupInputs: Array(sortedSiblings.dropFirst()),
+                                    configuration: ayuConfig
+                                )
+                                groupedSnapshotHideDecisions[snapshot.groupedId] = decision
+                                shouldHideSnapshot = decision
+                            }
+                        } else {
+                            let snapshotInput = AyuFilterMessageInput(
+                                accountUserId: userId,
+                                dialogId: dialogId,
+                                isBroadcastChannel: ayuIsBroadcastChat,
+                                messageId: snapshot.messageId,
+                                isOutgoing: snapshot.isOutgoing,
+                                authorDialogId: author.flatMap { ayuSignedDialogId(for: $0.id) } ?? (snapshot.fromId > 0 ? AyuDialogId.user(snapshot.fromId).dialogId : nil),
+                                authorIsUser: (author is TelegramUser) || (author == nil && snapshot.fromId > 0),
+                                authorIsBroadcastChannel: ayuIsBroadcastChannel(author),
+                                text: snapshot.text,
+                                messageTypeCode: ayuSnapshotMessageTypeCode(for: snapshot.mediaType, text: snapshot.text)
+                            )
+                            shouldHideSnapshot = AyuFilterManager.shared.shouldHide(
+                                snapshotInput,
+                                groupInputs: [],
+                                configuration: ayuConfig
+                            )
+                        }
+                        if shouldHideSnapshot {
+                            continue
+                        }
+                    }
+
                     var messagePeers = SimpleDictionary<PeerId, Peer>()
                     if let chatPeer = chatPeer {
                         messagePeers[chatPeer.id] = chatPeer
@@ -565,16 +1056,17 @@ func chatHistoryEntriesForView(
                         messageAttributes.append(EditedMessageAttribute(date: Int32(clamping: snapshot.editDate), isHidden: false))
                     }
 
-                    let displayText: String
+                    let rawDisplayText: String
                     if !snapshot.text.isEmpty {
-                        displayText = snapshot.text
+                        rawDisplayText = snapshot.text
                     } else if let fileName = snapshot.fileName, !fileName.isEmpty {
-                        displayText = "[\(fileName)]"
+                        rawDisplayText = "[\(fileName)]"
                     } else if let mediaType = snapshot.mediaType, !mediaType.isEmpty {
-                        displayText = "[\(mediaType)]"
+                        rawDisplayText = "[\(mediaType)]"
                     } else {
-                        displayText = "[Deleted message]"
+                        rawDisplayText = "[Deleted message]"
                     }
+                    let displayText = ayuConfig.filterZalgo ? AyuZalgoFilter.filter(rawDisplayText) : rawDisplayText
 
                     let syntheticStableId: UInt32 = 0xE000_0000 | (UInt32(truncatingIfNeeded: snapshot.messageId) & 0x0FFF_FFFF)
                     let syntheticMessage = Message(

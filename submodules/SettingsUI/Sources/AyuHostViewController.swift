@@ -207,14 +207,8 @@ public final class AyuHostViewController: ViewController, UINavigationController
     }
 
     private func applyPalette(_ palette: AyuThemePalette, to viewController: UIViewController) {
-        if let preferences = viewController as? AyuPreferencesViewController {
-            preferences.applyThemePalette(palette)
-        } else if let editHistory = viewController as? AyuEditHistoryViewController {
-            editHistory.applyThemePalette(palette)
-        } else if let deleted = viewController as? AyuDeletedMessagesViewController {
-            deleted.applyThemePalette(palette)
-        } else if let details = viewController as? AyuMessageDetailsViewController {
-            details.applyThemePalette(palette)
+        if let themeable = viewController as? AyuThemeableViewController {
+            themeable.applyThemePalette(palette)
         }
     }
 
@@ -311,6 +305,31 @@ public func makeAyuMessageDetailsController(
         makeRootController: { palette, _ in
             return AyuMessageDetailsViewController(
                 payload: payload,
+                palette: palette
+            )
+        }
+    )
+}
+
+public func makeAyuFiltersController(
+    context: AccountContext,
+    dialogId: Int64? = nil,
+    peerTitle: String? = nil
+) -> ViewController {
+    let trimmed = peerTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    let title: String
+    if let dialogId = dialogId {
+        title = trimmed.isEmpty ? "Chat Filters (\(dialogId))" : "\(trimmed) Filters"
+    } else {
+        title = "Regex Filters"
+    }
+    return AyuHostViewController(
+        context: context,
+        title: title,
+        makeRootController: { palette, _ in
+            return AyuFiltersViewController(
+                dialogId: dialogId,
+                peerTitle: peerTitle,
                 palette: palette
             )
         }

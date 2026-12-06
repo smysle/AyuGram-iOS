@@ -55,6 +55,13 @@ private struct MessageContextMenuData {
     let messageActions: ChatAvailableMessageActions
 }
 
+private func ayuCanForceCopyMessage(_ message: EngineRawMessage) -> Bool {
+    return AyuSettingsManager.shared.currentConfiguration.forceCopy
+        && !message.containsSecretMedia
+        && message.paidContent == nil
+        && message.minAutoremoveOrClearTimeout != viewOnceTimeout
+}
+
 func canEditMessage(context: AccountContext, limitsConfiguration: EngineConfiguration.Limits, message: EngineRawMessage) -> Bool {
     return canEditMessage(accountPeerId: context.account.peerId, limitsConfiguration: limitsConfiguration, message: message)
 }
@@ -375,6 +382,8 @@ func updatedChatEditInterfaceMessageState(context: AccountContext, state: ChatPr
 private func ephemeralReplacementContextMenuItems(chatPresentationInterfaceState: ChatPresentationInterfaceState, context: AccountContext, message: EngineRawMessage, controllerInteraction: ChatControllerInteraction, interfaceInteraction: ChatPanelInterfaceInteraction) -> Signal<ContextController.Items, NoError> {
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
     let isCopyProtected = chatPresentationInterfaceState.copyProtectionEnabled || message.isCopyProtected()
+    let ayuAllowForceCopy = ayuCanForceCopyMessage(message)
+    let effectiveCopyProtected = isCopyProtected && !ayuAllowForceCopy
     let replacementMessage = message.activeEphemeralReplacementMessage
 
     var richMessageInstantPage: InstantPage?
@@ -423,7 +432,7 @@ private func ephemeralReplacementContextMenuItems(chatPresentationInterfaceState
         actions.append(.separator)
         
         let hasCopyableContent = !message.text.isEmpty || richMessageInstantPage != nil || diceEmoji != nil || (resourceAvailable && imageResource != nil)
-        if hasCopyableContent && !isCopyProtected && !isExpired && !isPoll {
+        if hasCopyableContent && !effectiveCopyProtected && !isExpired && !isPoll {
             actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuCopy, icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Copy"), color: theme.contextMenu.primaryColor)
             }, action: { _, f in
@@ -657,7 +666,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             
             actions.append(.separator)
             
-            if chatPresentationInterfaceState.copyProtectionEnabled {
+            if chatPresentationInterfaceState.copyProtectionEnabled && !ayuCanForceCopyMessage(message) {
             } else {
                 actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuCopy, icon: { theme in
                     return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Copy"), color: theme.actionSheet.primaryTextColor)
@@ -1371,10 +1380,12 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
         }
         
         let isCopyProtected = chatPresentationInterfaceState.copyProtectionEnabled || message.isCopyProtected()
+        let ayuAllowForceCopy = ayuCanForceCopyMessage(message)
+        let effectiveCopyProtected = isCopyProtected && !ayuAllowForceCopy
         if !messageText.isEmpty || richMessageMarkdown != nil || (resourceAvailable && isImage) || diceEmoji != nil {
             if !isExpired {
                 if !isPoll {
-                    if !isCopyProtected {
+                    if !effectiveCopyProtected {
                         actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_ContextMenuCopy, icon: { theme in
                             return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Copy"), color: theme.actionSheet.primaryTextColor)
                         }, action: { _, f in
@@ -1501,7 +1512,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                         return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Translate"), color: theme.actionSheet.primaryTextColor)
                     }, action: { _, f in
                         if let richTranslationPage {
-                            controllerInteraction.translateRichMessage(message.id, richTranslationPage, !isCopyProtected)
+                            controllerInteraction.translateRichMessage(message.id, richTranslationPage, !effectiveCopyProtected)
                             f(.default)
                             return
                         }
@@ -1513,7 +1524,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                             }
                         }
                         
-                        controllerInteraction.performTextSelectionAction(message, !isCopyProtected, NSAttributedString(string: messageText), messageEntities, .translate)
+                        controllerInteraction.performTextSelectionAction(message, !effectiveCopyProtected, NSAttributedString(string: messageText), messageEntities, .translate)
                         f(.default)
                     })))
                 }
@@ -1534,14 +1545,14 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                             text = translation.text
                         }
                         
-                        controllerInteraction.performTextSelectionAction(message, !isCopyProtected, NSAttributedString(string: text), nil, .speak)
+                        controllerInteraction.performTextSelectionAction(message, !effectiveCopyProtected, NSAttributedString(string: text), nil, .speak)
                         f(.default)
                     })))
                 }
             }
         }
         
-        if resourceAvailable, !message.containsSecretMedia && !isCopyProtected {
+        if resourceAvailable, !message.containsSecretMedia && !effectiveCopyProtected {
             var mediaReference: AnyMediaReference?
             var isVideo = false
             for media in message.effectiveMedia {
@@ -1585,7 +1596,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             }
         }
         
-        if !isCopyProtected {
+        if !effectiveCopyProtected {
             for media in message.effectiveMedia {
                 if let file = media as? TelegramMediaFile {
                     if file.isMusic {
@@ -2283,6 +2294,97 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                         controllerInteraction.navigationController()?.pushViewController(controller)
                     })
                 })))
+            }
+
+            let ayuFilterDialogId: Int64?
+            switch ayuPeerId.namespace {
+            case Namespaces.Peer.CloudUser, Namespaces.Peer.CloudGroup, Namespaces.Peer.CloudChannel:
+                ayuFilterDialogId = ayuDialogId
+            default:
+                ayuFilterDialogId = nil
+            }
+
+            if ayuConfig.showAddFilterInContextMenu != 0,
+               !message.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let initialFilterText = message.text
+                let strings = chatPresentationInterfaceState.strings
+                let nameDisplayOrder = chatPresentationInterfaceState.nameDisplayOrder
+                let chatEnginePeer = (message.peers[message.id.peerId] ?? chatPresentationInterfaceState.renderedPeer?.peer).map(EnginePeer.init)
+                let peerTitle = chatEnginePeer?.displayTitle(strings: strings, displayOrder: nameDisplayOrder)
+                actions.append(.action(ContextMenuActionItem(text: "Add Filter", icon: { theme in
+                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/AddCircle"), color: theme.actionSheet.primaryTextColor)
+                }, action: { c, _ in
+                    c?.dismiss(completion: {
+                        Task { @MainActor in
+                            var hostController: UIViewController? = controllerInteraction.navigationController()?.topViewController ?? controllerInteraction.navigationController()
+                            while let presented = hostController?.presentedViewController {
+                                hostController = presented
+                            }
+                            guard let hostController else {
+                                return
+                            }
+                            let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                            AyuQuickAddFilterPresenter.present(
+                                from: hostController,
+                                initialText: initialFilterText,
+                                dialogId: ayuFilterDialogId,
+                                peerTitle: peerTitle,
+                                palette: ayuThemePalette(from: presentationData.theme)
+                            )
+                        }
+                    })
+                })))
+            }
+
+            if let author = message.author, author.id != context.account.peerId {
+                let authorDialogId: Int64?
+                if author is TelegramUser {
+                    authorDialogId = AyuDialogId.user(author.id.id._internalGetInt64Value()).dialogId
+                } else if let channel = author as? TelegramChannel, case .broadcast = channel.info {
+                    authorDialogId = AyuDialogId.channel(author.id.id._internalGetInt64Value()).dialogId
+                } else {
+                    authorDialogId = nil
+                }
+                if let authorDialogId {
+                    let isShadowBanned = AyuFilterManager.shared.isShadowBanned(dialogId: authorDialogId)
+                    let shadowBanTitle = isShadowBanned ? "Remove Shadow Ban" : "Shadow Ban Author"
+                    actions.append(.action(ContextMenuActionItem(text: shadowBanTitle, textColor: isShadowBanned ? .primary : .destructive, icon: { theme in
+                        let color = isShadowBanned ? theme.actionSheet.primaryTextColor : theme.actionSheet.destructiveActionTextColor
+                        return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Restrict"), color: color)
+                    }, action: { _, f in
+                        f(.default)
+                        if let nowBanned = try? AyuFilterManager.shared.toggleShadowBan(dialogId: authorDialogId) {
+                            let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                            let toastText = nowBanned ? "Shadow banned" : "Removed from shadow ban"
+                            Queue.mainQueue().after(0.2) {
+                                controllerInteraction.presentControllerInCurrent(
+                                    UndoOverlayController(
+                                        presentationData: presentationData,
+                                        content: .info(title: nil, text: toastText, timeout: nil, customUndoText: nil),
+                                        elevatedLayout: false,
+                                        animateInAsReplacement: false,
+                                        action: { _ in return false }
+                                    ),
+                                    nil
+                                )
+                            }
+                        }
+                    })))
+                }
+            }
+
+            if ayuConfig.filtersEnabled, let filterDialogId = ayuFilterDialogId {
+                let isShowingFiltered = AyuFilterManager.shared.isShowingFilteredMessages(forDialogId: filterDialogId)
+                let hasHidden = AyuFilterManager.shared.hasHiddenMessages(forDialogId: filterDialogId)
+                if isShowingFiltered || hasHidden {
+                    let toggleTitle = isShowingFiltered ? "Hide Filtered Messages" : "Show Filtered Messages"
+                    actions.append(.action(ContextMenuActionItem(text: toggleTitle, icon: { theme in
+                        return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Customize"), color: theme.actionSheet.primaryTextColor)
+                    }, action: { _, f in
+                        f(.default)
+                        AyuFilterManager.shared.toggleShowingFilteredMessages(forDialogId: filterDialogId)
+                    })))
+                }
             }
         }
 

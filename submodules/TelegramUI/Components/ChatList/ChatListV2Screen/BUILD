@@ -78,6 +78,8 @@ swift_library(
         "//submodules/TelegramUI/Components/ChatFolderLinkPreviewScreen",
         "//submodules/TelegramUI/Components/Settings/NewSessionInfoScreen",
         "//submodules/TelegramUI/Components/Settings/ArchiveInfoScreen",
+        "//submodules/AyuSettings:AyuSettings",
+        "//submodules/AyuCore:AyuCore",
     ],
     visibility = [
         "//visibility:public",

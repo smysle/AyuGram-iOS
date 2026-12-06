@@ -10,6 +10,40 @@ import TranslateUI
 import UndoUI
 import TextProcessingScreen
 import ChatRichTextEditorComposer
+import AyuSettings
+import AyuCore
+
+func ayuHasActiveCustomTranslator(
+    configuration: AyuConfiguration = AyuSettingsManager.shared.currentConfiguration
+) -> Bool {
+    let provider = AyuTranslationProvider.resolve(from: configuration.translationProvider)
+    if provider.isCustomHttpProvider {
+        return true
+    }
+    if provider == .native {
+        if #available(iOS 18.0, *) {
+            return true
+        }
+    }
+    return false
+}
+
+func ayuResolveUseSystemTranslation(
+    defaultUseSystem: Bool,
+    configuration: AyuConfiguration = AyuSettingsManager.shared.currentConfiguration
+) -> Bool {
+    let provider = AyuTranslationProvider.resolve(from: configuration.translationProvider)
+    if provider.isCustomHttpProvider {
+        return false
+    }
+    if provider == .native {
+        if #available(iOS 18.0, *) {
+            return true
+        }
+        return false
+    }
+    return defaultUseSystem
+}
 
 extension ChatControllerImpl {
     /// Opens the translation sheet for a message's text or, for a rich message, its page (`.rich`), which the sheet
@@ -75,6 +109,7 @@ extension ChatControllerImpl {
                 default:
                     break
                 }
+                useSystemTranslation = ayuResolveUseSystemTranslation(defaultUseSystem: useSystemTranslation)
 
                 if useSystemTranslation {
                     var entities: [MessageTextEntity] = []

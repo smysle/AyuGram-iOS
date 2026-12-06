@@ -25,6 +25,8 @@ import UndoUI
 import Pasteboard
 import TranslateUI
 import Speak
+import AyuSettings
+import AyuCore
 
 /// What a post row's context menu offers (the design of 2026-11-27): For you's votes and Share, over a preview of
 /// the post.
@@ -1343,6 +1345,14 @@ final class NewsScreenNode: ASDisplayNode, ASGestureRecognizerDelegate {
             var useSystemTranslation = false
             if case .system = TranslationConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 }).manual, #available(iOS 18.0, *) {
                 useSystemTranslation = true
+            }
+            let ayuProvider = AyuTranslationProvider.resolve(from: AyuSettingsManager.shared.currentConfiguration.translationProvider)
+            if ayuProvider.isCustomHttpProvider {
+                useSystemTranslation = false
+            } else if ayuProvider == .native {
+                if #available(iOS 18.0, *) {
+                    useSystemTranslation = true
+                }
             }
             if useSystemTranslation {
                 presentTranslateScreen(context: context, text: text, entities: entities, canCopy: canCopy, fromLanguage: language, ignoredLanguages: translationSettings.ignoredLanguages, display: { [weak self] controller in

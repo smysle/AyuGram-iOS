@@ -17,6 +17,8 @@ import UrlWhitelist
 import UndoUI
 import ContextUI
 import BrowserUI
+import AyuSettings
+import AyuCore
 
 func handleTextLinkActionImpl(context: AccountContext, peerId: EnginePeer.Id?, navigateDisposable: MetaDisposable, controller: ViewController, action: TextLinkItemActionType, itemLink: TextLinkItem, sourceView: UIView?, sourceRect: CGRect?) {
     let presentationData = context.sharedContext.currentPresentationData.with({ $0 })
@@ -147,14 +149,31 @@ func handleTextLinkActionImpl(context: AccountContext, peerId: EnginePeer.Id?, n
         case .tap:
             switch itemLink {
                 case .url(let url, var concealed):
-                    let (parsedString, parsedConcealed) = parseUrl(url: url, wasConcealed: false)
+                    let trimmedUrl = url.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if AyuUrlHygiene.hasExplicitUriScheme(trimmedUrl) && AyuUrlHygiene.isUnsafeExternalUrl(trimmedUrl) {
+                        return
+                    }
+                    let ayuConfig = AyuSettingsManager.shared.currentConfiguration
+                    let effectiveUrl = ayuConfig.stripUrlTrackingParams ? AyuUrlHygiene.stripTrackingParams(url) : url
+                    let (parsedString, parsedConcealed) = parseUrl(url: effectiveUrl, wasConcealed: false)
                     // A login part hides the host the link opens (see `externalUrlWithLoginPart`).
-                    let loginPartUrl = externalUrlWithLoginPart(url)
+                    let loginPartUrl = externalUrlWithLoginPart(effectiveUrl)
                     if parsedConcealed || loginPartUrl != nil {
                         concealed = true
                     }
                     
-                    if concealed {
+                    let trimmedEffective = effectiveUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let lowerScheme: String
+                    if let schemeRange = trimmedEffective.range(of: "://") {
+                        lowerScheme = trimmedEffective[..<schemeRange.lowerBound].lowercased()
+                    } else {
+                        lowerScheme = ""
+                    }
+                    let skipConcealedAlert = ayuConfig.disableOpenLinkWarning
+                        && loginPartUrl == nil
+                        && (lowerScheme == "http" || lowerScheme == "https")
+                    
+                    if concealed && !skipConcealedAlert {
                         // For a login part the prompt shows the host the link really opens. The external-URL opener
                         // asks about such a link as well, so accepting it here tells the opener it has been confirmed.
                         var rawDisplayUrl: String = loginPartUrl.map { urlRemovingLoginPart($0).absoluteString } ?? parsedString
@@ -168,10 +187,10 @@ func handleTextLinkActionImpl(context: AccountContext, peerId: EnginePeer.Id?, n
                             if let loginPartUrl {
                                 noteLoginPartConfirmed(loginPartUrl)
                             }
-                            openLinkImpl(url)
+                            openLinkImpl(effectiveUrl)
                         })]), in: .window(.root))
                     } else {
-                        openLinkImpl(url)
+                        openLinkImpl(effectiveUrl)
                     }
                 case let .mention(mention):
                     openPeerMentionImpl(mention)

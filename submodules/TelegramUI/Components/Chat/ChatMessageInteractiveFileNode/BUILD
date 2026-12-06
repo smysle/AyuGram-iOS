@@ -48,6 +48,7 @@ swift_library(
         "//submodules/AudioWaveform",
         "//submodules/DeviceProximity",
         "//submodules/TelegramUI/Components/StaticGlassBackground",
+        "//submodules/AyuSettings:AyuSettings",
     ],
     visibility = [
         "//visibility:public",

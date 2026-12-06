@@ -1613,7 +1613,33 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             strongSelf.ayuHistoryVersion += 1
             strongSelf.ayuHistoryVersionPromise.set(strongSelf.ayuHistoryVersion)
         }
-        self.ayuNotificationObservers = [historyObserver, settingsObserver]
+        let filterObserver = NotificationCenter.default.addObserver(
+            forName: AyuFilterManager.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let strongSelf = self else {
+                return
+            }
+            strongSelf.ayuHistoryVersion += 1
+            strongSelf.ayuHistoryVersionPromise.set(strongSelf.ayuHistoryVersion)
+        }
+        let blockedPeersObserver = NotificationCenter.default.addObserver(
+            forName: AyuBlockedPeersCache.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let strongSelf = self else {
+                return
+            }
+            if let notifiedAccountUserId = notification.userInfo?[AyuBlockedPeersCache.accountUserIdUserInfoKey] as? Int64,
+               notifiedAccountUserId != ayuAccountUserId {
+                return
+            }
+            strongSelf.ayuHistoryVersion += 1
+            strongSelf.ayuHistoryVersionPromise.set(strongSelf.ayuHistoryVersion)
+        }
+        self.ayuNotificationObservers = [historyObserver, settingsObserver, filterObserver, blockedPeersObserver]
     }
     
     deinit {
@@ -2541,7 +2567,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                 )
                 
                 var translateToLanguage: (fromLang: String, toLang: String)?
-                if let translationState, (isPremium || autoTranslate)  && translationState.isEnabled {
+                if let translationState, (isPremium || autoTranslate || ayuHasActiveCustomTranslator()) && translationState.isEnabled {
                     var languageCode = translationState.toLang ?? chatPresentationData.strings.baseLanguageCode
                     let rawSuffix = "-raw"
                     if languageCode.hasSuffix(rawSuffix) {

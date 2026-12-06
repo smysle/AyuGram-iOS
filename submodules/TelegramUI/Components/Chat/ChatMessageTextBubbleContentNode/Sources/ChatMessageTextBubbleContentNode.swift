@@ -28,6 +28,8 @@ import InteractiveTextComponent
 import ShimmeringMask
 import StreamingTextReveal
 import WalletContext
+import AyuSettings
+import AyuCore
 
 private final class CachedChatMessageText {
     let text: String
@@ -437,8 +439,21 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
                                 isTranslating = false
                                 isSummaryApplied = true
                             } else if let attribute = item.message.attributes.first(where: { $0 is TranslationMessageAttribute }) as? TranslationMessageAttribute, !attribute.text.isEmpty, attribute.toLang == translateToLanguage {
-                                rawText = attribute.text
-                                messageEntities = attribute.entities
+                                if AyuSettingsManager.shared.currentConfiguration.keepOriginalAfterTranslation,
+                                   let combined = AyuTranslator.combineOriginalAndTranslated(originalText: rawText, translatedText: attribute.text) {
+                                    let offset = combined.translatedUtf16Offset
+                                    let shiftedEntities = attribute.entities.map { entity in
+                                        MessageTextEntity(
+                                            range: (entity.range.lowerBound + offset)..<(entity.range.upperBound + offset),
+                                            type: entity.type
+                                        )
+                                    }
+                                    rawText = combined.combinedText
+                                    messageEntities = (messageEntities ?? []) + shiftedEntities
+                                } else {
+                                    rawText = attribute.text
+                                    messageEntities = attribute.entities
+                                }
                                 if !isSummarized {
                                     isTranslating = false
                                 }
@@ -446,6 +461,8 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
                         }
                     }
                 }
+                
+                rawText = AyuZalgoFilter.filterIfEnabled(rawText)
                 
                 
                 if incoming && item.associatedData.isSuspiciousPeer, let entities = messageEntities {
@@ -1724,7 +1741,11 @@ public class ChatMessageTextBubbleContentNode: ChatMessageBubbleContentNode {
                     }
                 }
                 
-                let enableCopy = (!item.associatedData.isCopyProtectionEnabled && !item.message.isCopyProtected()) || item.message.id.peerId.isVerificationCodes
+                let ayuForceCopy = AyuSettingsManager.shared.currentConfiguration.forceCopy
+                    && !item.message.containsSecretMedia
+                    && item.message.paidContent == nil
+                    && item.message.minAutoremoveOrClearTimeout != viewOnceTimeout
+                let enableCopy = (!item.associatedData.isCopyProtectionEnabled && !item.message.isCopyProtected()) || item.message.id.peerId.isVerificationCodes || ayuForceCopy
                 textSelectionNode.enableCopy = enableCopy
                 
                 var enableQuote = !item.message.text.isEmpty

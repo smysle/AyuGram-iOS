@@ -39,6 +39,7 @@ import DeviceProximity
 import ShimmeringLinkNode
 import StaticGlassBackground
 import ChatInputDictation
+import AyuSettings
 
 private struct FetchControls {
     let fetch: (Bool) -> Void
@@ -2267,7 +2268,14 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
     
     public func updateIsExtractedToContextPreview(_ value: Bool) {
         if value {
-            if self.textSelectionNode == nil, self.textClippingNode.supernode != nil, let item = self.arguments, !item.associatedData.isCopyProtectionEnabled && !item.message.isCopyProtected(), let rootNode = item.controllerInteraction.chatControllerNode() {
+            if self.textSelectionNode == nil, self.textClippingNode.supernode != nil, let item = self.arguments, let rootNode = item.controllerInteraction.chatControllerNode() {
+                let ayuForceCopy = AyuSettingsManager.shared.currentConfiguration.forceCopy
+                    && !item.message.containsSecretMedia
+                    && item.message.paidContent == nil
+                    && item.message.minAutoremoveOrClearTimeout != viewOnceTimeout
+                guard (!item.associatedData.isCopyProtectionEnabled && !item.message.isCopyProtected()) || ayuForceCopy else {
+                    return
+                }
                 let selectionColor: UIColor
                 let knobColor: UIColor
                 if item.message.effectivelyIncoming(item.context.account.peerId) {

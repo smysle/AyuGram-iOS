@@ -38,6 +38,16 @@ import EdgeEffect
 import RasterizedCompositionComponent
 import BadgeComponent
 import UIKitRuntimeUtils
+import SaveToCameraRoll
+import AyuSettings
+import AyuCore
+
+func ayuAllowForceCopy(for message: EngineRawMessage) -> Bool {
+    return AyuSettingsManager.shared.currentConfiguration.forceCopy
+        && !message.containsSecretMedia
+        && message.paidContent == nil
+        && message.minAutoremoveOrClearTimeout != viewOnceTimeout
+}
 
 private let deleteImage = generateTintedImage(image: UIImage(bundleImageName: "Chat/Input/Accessory Panels/MessageSelectionTrash"), color: .white)
 private let actionImage = generateTintedImage(image: UIImage(bundleImageName: "Chat/Input/Accessory Panels/MessageSelectionForward"), color: .white)
@@ -171,6 +181,7 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
     private var currentMessageText: NSAttributedString?
     
     private var currentMessage: EngineRawMessage?
+    private var currentPeerIsCopyProtected: Bool = false
     private var currentWebPageAndMedia: (TelegramMediaWebpage, EngineRawMedia)?
     private var mediaSubject: GalleryMediaSubject?
     private let messageContextDisposable = MetaDisposable()
@@ -899,6 +910,7 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
     
     func setMessage(_ message: EngineRawMessage, mediaSubject: GalleryMediaSubject? = nil, displayInfo: Bool = true, translateToLanguage: String? = nil, peerIsCopyProtected: Bool = false, displayPictureInPictureButton: Bool = false, settingsButtonState: SettingsButtonState? = nil, displayTextRecognitionButton: Bool = false, displayStickersButton: Bool = false, animated: Bool = false) {
         self.currentMessage = message
+        self.currentPeerIsCopyProtected = peerIsCopyProtected
         self.mediaSubject = mediaSubject
         
         var displayInfo = displayInfo
@@ -987,9 +999,14 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
             canEdit = false
         }
         
-        if message.isCopyProtected() || peerIsCopyProtected || message.paidContent != nil {
+        if message.paidContent != nil {
             canShare = false
             canEdit = false
+        } else if message.isCopyProtected() || peerIsCopyProtected {
+            canEdit = false
+            if !ayuAllowForceCopy(for: message) {
+                canShare = false
+            }
         }
         
         if message.containsSecretMedia {
@@ -1039,12 +1056,26 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
             if let translateToLanguage, mediaSubject == nil && !text.isEmpty {
                 for attribute in message.attributes {
                     if let attribute = attribute as? TranslationMessageAttribute, !attribute.text.isEmpty, attribute.toLang == translateToLanguage {
-                        text = attribute.text
-                        entities = attribute.entities
+                        if AyuSettingsManager.shared.currentConfiguration.keepOriginalAfterTranslation,
+                           let combined = AyuTranslator.combineOriginalAndTranslated(originalText: text, translatedText: attribute.text) {
+                            let offset = combined.translatedUtf16Offset
+                            let shiftedEntities = attribute.entities.map { entity in
+                                MessageTextEntity(
+                                    range: (entity.range.lowerBound + offset)..<(entity.range.upperBound + offset),
+                                    type: entity.type
+                                )
+                            }
+                            text = combined.combinedText
+                            entities = entities + shiftedEntities
+                        } else {
+                            text = attribute.text
+                            entities = attribute.entities
+                        }
                         break
                     }
                 }
             }
+            text = AyuZalgoFilter.filterIfEnabled(text)
             
             let codeHighlightSpecs = extractMessageSyntaxHighlightSpecs(text: text, entities: entities)
             var cachedMessageSyntaxHighlight: CachedMessageSyntaxHighlight?
@@ -1813,10 +1844,134 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
         }))
     }
     
+    private func ayuResolveSaveableMedia(for message: EngineRawMessage) -> (mediaReference: AnyMediaReference, videoReference: AnyMediaReference?, isImage: Bool)? {
+        var media = message.media.first
+        if let poll = media as? TelegramMediaPoll {
+            switch self.mediaSubject {
+            case .pollDescription:
+                media = poll.attachedMedia
+            case .pollSolution:
+                media = poll.results.solution?.media
+            case let .pollOption(opaqueIdentifier):
+                if let option = poll.options.first(where: { $0.opaqueIdentifier == opaqueIdentifier }) {
+                    media = option.media
+                }
+            default:
+                break
+            }
+        }
+        if let image = media as? TelegramMediaImage {
+            let videoRef: AnyMediaReference? = image.video.map { .message(message: MessageReference(message), media: $0) }
+            return (.message(message: MessageReference(message), media: image), videoRef, true)
+        } else if let file = media as? TelegramMediaFile {
+            let isImage = file.mimeType.hasPrefix("image/")
+            return (.message(message: MessageReference(message), media: file), nil, isImage)
+        } else if let webpage = media as? TelegramMediaWebpage, case let .Loaded(content) = webpage.content {
+            if let file = content.file {
+                return (.webPage(webPage: WebpageReference(webpage), media: file), nil, file.mimeType.hasPrefix("image/"))
+            } else if let image = content.image {
+                return (.webPage(webPage: WebpageReference(webpage), media: image), nil, true)
+            }
+        }
+        return nil
+    }
+
+    private func ayuSaveForceCopyMessages(_ targetMessages: [EngineRawMessage]) {
+        let saveEntries = targetMessages.compactMap { msg -> (EnginePeer.Id, AnyMediaReference, AnyMediaReference?, Bool)? in
+            guard ayuAllowForceCopy(for: msg), let resolved = self.ayuResolveSaveableMedia(for: msg) else {
+                return nil
+            }
+            return (msg.id.peerId, resolved.mediaReference, resolved.videoReference, resolved.isImage)
+        }
+        guard !saveEntries.isEmpty else {
+            self.interacting?(false)
+            return
+        }
+        let hasImages = saveEntries.contains(where: { $0.3 })
+        let hasVideos = saveEntries.contains(where: { !$0.3 })
+        let completionText: String
+        if hasImages && hasVideos {
+            completionText = self.presentationData.strings.Gallery_ImagesAndVideosSaved
+        } else if hasImages {
+            completionText = self.presentationData.strings.Gallery_ImageSaved
+        } else {
+            completionText = self.presentationData.strings.Gallery_VideoSaved
+        }
+        let signals = saveEntries.map { entry -> Signal<Bool, NoError> in
+            return SaveToCameraRoll.saveToCameraRoll(
+                context: self.context,
+                userLocation: .peer(entry.0),
+                mediaReference: entry.1,
+                video: entry.2
+            )
+            |> filter { $0 >= 1.0 }
+            |> take(1)
+            |> map { _ in true }
+        }
+        let _ = (combineLatest(signals)
+        |> deliverOnMainQueue).start(next: { [weak self] saved in
+            guard let self, !saved.isEmpty else {
+                return
+            }
+            let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
+            self.controllerInteraction?.presentController(UndoOverlayController(presentationData: presentationData, content: .mediaSaved(text: completionText), elevatedLayout: true, animateInAsReplacement: false, action: { _ in return true }), nil)
+        }, completed: { [weak self] in
+            self?.interacting?(false)
+        })
+    }
+
     @objc func actionButtonPressed() {
         self.interacting?(true)
         
         if let currentMessage = self.currentMessage {
+            let isCopyProtected = currentMessage.isCopyProtected() || self.currentPeerIsCopyProtected
+            if isCopyProtected {
+                guard ayuAllowForceCopy(for: currentMessage) else {
+                    self.interacting?(false)
+                    return
+                }
+                let _ = (self.context.engine.data.get(TelegramEngine.EngineData.Item.Messages.MessageGroup(id: currentMessage.id))
+                |> deliverOnMainQueue).start(next: { [weak self] messages in
+                    guard let strongSelf = self else {
+                        return
+                    }
+                    let eligibleMessages = messages.map { $0._asMessage() }.filter { ayuAllowForceCopy(for: $0) }
+                    if eligibleMessages.count <= 1 {
+                        strongSelf.ayuSaveForceCopyMessages([currentMessage])
+                    } else {
+                        var presentationData = strongSelf.context.sharedContext.currentPresentationData.with { $0 }
+                        if !presentationData.theme.overallDarkAppearance {
+                            presentationData = presentationData.withUpdated(theme: defaultDarkColorPresentationTheme)
+                        }
+                        let hasCurrentImage = strongSelf.ayuResolveSaveableMedia(for: currentMessage)?.isImage ?? true
+                        let singleText = hasCurrentImage ? presentationData.strings.Gallery_SaveImage : presentationData.strings.Gallery_MenuSaveToGallery
+                        let multipleText = presentationData.strings.Media_ShareItem(Int32(eligibleMessages.count))
+                        let saveSelected = Atomic<Bool>(value: false)
+                        let items: [ContextMenuItem] = [
+                            .action(ContextMenuActionItem(text: singleText, icon: { theme in
+                                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Download"), color: theme.contextMenu.primaryColor)
+                            }, action: { [weak self] c, _ in
+                                let _ = saveSelected.swap(true)
+                                c?.dismiss(completion: {
+                                    self?.ayuSaveForceCopyMessages([currentMessage])
+                                })
+                            })),
+                            .action(ContextMenuActionItem(text: multipleText, icon: { theme in
+                                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Download"), color: theme.contextMenu.primaryColor)
+                            }, action: { [weak self] c, _ in
+                                let _ = saveSelected.swap(true)
+                                c?.dismiss(completion: {
+                                    self?.ayuSaveForceCopyMessages(eligibleMessages)
+                                })
+                            }))
+                        ]
+                        strongSelf.presentButtonContextMenu(sourceId: "forward", items: items, presentationData: presentationData.withUpdated(theme: defaultDarkColorPresentationTheme), keepInteracting: {
+                            return saveSelected.with { $0 }
+                        })
+                    }
+                })
+                return
+            }
             let _ = (self.context.engine.data.get(TelegramEngine.EngineData.Item.Messages.MessageGroup(id: currentMessage.id))
             |> deliverOnMainQueue).start(next: { [weak self] messages in
                 if let strongSelf = self, !messages.isEmpty {

@@ -8,6 +8,7 @@ import TelegramCore
 import SwiftUI
 import Translation
 import Combine
+import AyuSettings
 
 // Incuding at least one Objective-C class in a swift file ensures that it doesn't get stripped by the linker
 private final class LinkHelperClass: NSObject {
@@ -172,7 +173,22 @@ public func normalizeTranslationLanguage(_ code: String) -> String {
     return code
 }
 
+func ayuHasActiveCustomTranslator() -> Bool {
+    let provider = AyuSettingsManager.shared.currentConfiguration.translationProvider
+    if provider == "native" {
+        if #available(iOS 18.0, *) {
+            return true
+        } else {
+            return false
+        }
+    }
+    return provider != "telegram"
+}
+
 public func canTranslateChats(context: AccountContext) -> Bool {
+    if ayuHasActiveCustomTranslator() {
+        return true
+    }
     let translationConfiguration = TranslationConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
     var chatTranslationAvailable = true
     switch translationConfiguration.auto {
@@ -194,19 +210,23 @@ public func canTranslateText(context: AccountContext, text: String, showTranslat
         return (false, nil)
     }
 
-    let translationConfiguration = TranslationConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
     var translateButtonAvailable = false
-    switch translationConfiguration.manual {
-    case .enabled, .alternative:
+    if ayuHasActiveCustomTranslator() {
         translateButtonAvailable = true
-    case .system:
-        #if !targetEnvironment(macCatalyst)   // the system Translate sheet (translationPresentation) is unavailable in Mac Catalyst
-        if #available(iOS 18.0, *) {
+    } else {
+        let translationConfiguration = TranslationConfiguration.with(appConfiguration: context.currentAppConfiguration.with { $0 })
+        switch translationConfiguration.manual {
+        case .enabled, .alternative:
             translateButtonAvailable = true
+        case .system:
+            #if !targetEnvironment(macCatalyst)   // the system Translate sheet (translationPresentation) is unavailable in Mac Catalyst
+            if #available(iOS 18.0, *) {
+                translateButtonAvailable = true
+            }
+            #endif
+        default:
+            break
         }
-        #endif
-    default:
-        break
     }
         
     if #available(iOS 12.0, *) {

@@ -18,6 +18,7 @@ import TextSelectionNode
 import StreamingTextReveal
 import ShimmeringLinkNode
 import WalletContext
+import AyuSettings
 
 public class ChatMessageRichDataBubbleContentNode: ChatMessageBubbleContentNode {
     public final class ContainerNode: ASDisplayNode {
@@ -429,6 +430,13 @@ public class ChatMessageRichDataBubbleContentNode: ChatMessageBubbleContentNode 
     /// than captured once: `isCopyProtectionEnabled` is a peer setting that can flip while the
     /// bubble is on screen.
     private static func isCaptureProtected(item: ChatMessageBubbleContentItem) -> Bool {
+        let ayuForceCopy = AyuSettingsManager.shared.currentConfiguration.forceCopy
+            && !item.message.containsSecretMedia
+            && item.message.paidContent == nil
+            && item.message.minAutoremoveOrClearTimeout != viewOnceTimeout
+        if ayuForceCopy {
+            return false
+        }
         return item.associatedData.isCopyProtectionEnabled || item.message.isCopyProtected()
     }
 
@@ -2593,7 +2601,11 @@ public class ChatMessageRichDataBubbleContentNode: ChatMessageBubbleContentNode 
             self.textSelectionState?.set(.single(state))
         }
 
-        let enableCopy = (!messageItem.associatedData.isCopyProtectionEnabled && !messageItem.message.isCopyProtected()) || messageItem.message.id.peerId.isVerificationCodes
+        let ayuForceCopy = AyuSettingsManager.shared.currentConfiguration.forceCopy
+            && !messageItem.message.containsSecretMedia
+            && messageItem.message.paidContent == nil
+            && messageItem.message.minAutoremoveOrClearTimeout != viewOnceTimeout
+        let enableCopy = (!messageItem.associatedData.isCopyProtectionEnabled && !messageItem.message.isCopyProtected()) || messageItem.message.id.peerId.isVerificationCodes || ayuForceCopy
         textSelectionNode.enableCopy = enableCopy
 
         var enableOtherActions = true

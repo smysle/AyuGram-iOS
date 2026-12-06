@@ -4661,6 +4661,7 @@ extension ChatControllerImpl {
             default:
                 break
             }
+            useSystemTranslation = ayuResolveUseSystemTranslation(defaultUseSystem: useSystemTranslation)
 
             if useSystemTranslation {
                 presentTranslateScreen(

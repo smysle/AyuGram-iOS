@@ -12,6 +12,8 @@ import AlertComponent
 import AlertCheckComponent
 import AlertWebpagePreviewComponent
 import UrlHandling
+import AyuSettings
+import AyuCore
 
 public func openUserGeneratedUrl(
     context: AccountContext,
@@ -30,6 +32,14 @@ public func openUserGeneratedUrl(
     concealedAlertOption: OpenUserGeneratedUrlConcealedAlertOption? = nil,
     fullUrl: Bool = false
 ) -> Disposable {
+    let trimmedUrl = url.trimmingCharacters(in: .whitespacesAndNewlines)
+    if AyuUrlHygiene.hasExplicitUriScheme(trimmedUrl) && AyuUrlHygiene.isUnsafeExternalUrl(trimmedUrl) {
+        return EmptyDisposable
+    }
+
+    let ayuConfig = AyuSettingsManager.shared.currentConfiguration
+    let url = ayuConfig.stripUrlTrackingParams ? AyuUrlHygiene.stripTrackingParams(url) : url
+
     var concealed = concealed
 
     var presentationData = context.sharedContext.currentPresentationData.with { $0 }
@@ -107,15 +117,24 @@ public func openUserGeneratedUrl(
     // A login part hides the host the link opens (see `externalUrlWithLoginPart`).
     let loginPartUrl = externalUrlWithLoginPart(url)
 
+    var isProxyInternalUrl = false
     if forceConcealed || loginPartUrl != nil {
         concealed = true
     } else if let parsedUrl = parseInternalUrl(sharedContext: context.sharedContext, context: context, query: url) {
         if case .proxy = parsedUrl {
             concealed = true
+            isProxyInternalUrl = true
         }
     }
 
-    if concealed && !skipConcealedAlert {
+    let loweredUrl = url.lowercased()
+    let ayuSkipConcealedWarning = ayuConfig.disableOpenLinkWarning
+        && loginPartUrl == nil
+        && !forceConcealed
+        && !isProxyInternalUrl
+        && (loweredUrl.hasPrefix("http://") || loweredUrl.hasPrefix("https://"))
+
+    if concealed && !skipConcealedAlert && !ayuSkipConcealedWarning {
         // For a login part the prompt shows the host the link really opens. The external-URL opener asks about such
         // a link as well, so accepting it here tells the opener it has been confirmed.
         let displayUrl = loginPartUrl.map { urlRemovingLoginPart($0).absoluteString } ?? parsedString

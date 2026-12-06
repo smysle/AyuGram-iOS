@@ -16,6 +16,7 @@ import TelegramUIPreferences
 import TranslateUI
 import TelegramNotices
 import PeerInfoData
+import AyuSettings
 
 extension ChatControllerImpl {
     final class ContentData {
@@ -2223,19 +2224,35 @@ extension ChatControllerImpl {
                     let hasAutoTranslate = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.AutoTranslateEnabled(id: peerId))
                     |> distinctUntilChanged
                     
+                    let ayuCustomTranslator = Signal<Bool, NoError> { subscriber in
+                        subscriber.putNext(ayuHasActiveCustomTranslator())
+                        let observer = NotificationCenter.default.addObserver(
+                            forName: AyuSettingsManager.didChangeNotification,
+                            object: nil,
+                            queue: nil
+                        ) { _ in
+                            subscriber.putNext(ayuHasActiveCustomTranslator())
+                        }
+                        return ActionDisposable {
+                            NotificationCenter.default.removeObserver(observer)
+                        }
+                    }
+                    |> distinctUntilChanged
+                    
                     self.translationStateDisposable?.dispose()
                     self.translationStateDisposable = (combineLatest(
                         queue: .concurrentDefaultQueue(),
                         isPremium,
                         isHidden,
                         hasAutoTranslate,
-                        ApplicationSpecificNotice.translationSuggestion(accountManager: context.sharedContext.accountManager)
-                    ) |> mapToSignal { isPremium, isHidden, hasAutoTranslate, counterAndTimestamp -> Signal<ChatPresentationTranslationState?, NoError> in
+                        ApplicationSpecificNotice.translationSuggestion(accountManager: context.sharedContext.accountManager),
+                        ayuCustomTranslator
+                    ) |> mapToSignal { isPremium, isHidden, hasAutoTranslate, counterAndTimestamp, hasAyuCustomTranslator -> Signal<ChatPresentationTranslationState?, NoError> in
                         var maybeSuggestPremium = false
                         if counterAndTimestamp.0 >= 3 {
                             maybeSuggestPremium = true
                         }
-                        if (isPremium || maybeSuggestPremium || hasAutoTranslate) && !isHidden {
+                        if (isPremium || maybeSuggestPremium || hasAutoTranslate || hasAyuCustomTranslator) && !isHidden {
                             return chatTranslationState(context: context, peerId: peerId, threadId: chatLocation.threadId)
                             |> map { translationState -> ChatPresentationTranslationState? in
                                 if let translationState, !translationState.fromLang.isEmpty && (translationState.fromLang != baseLanguageCode || translationState.isEnabled) {

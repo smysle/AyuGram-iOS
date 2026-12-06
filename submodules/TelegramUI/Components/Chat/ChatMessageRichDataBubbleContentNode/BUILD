@@ -28,6 +28,7 @@ swift_library(
         "//submodules/TelegramUIPreferences",
         "//submodules/TextSelectionNode",
         "//submodules/TelegramUI/Components/StreamingTextReveal:StreamingTextReveal",
+        "//submodules/AyuSettings:AyuSettings",
     ],
     visibility = [
         "//visibility:public",
