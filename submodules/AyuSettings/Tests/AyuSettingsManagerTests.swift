@@ -214,4 +214,133 @@ final class AyuSettingsManagerTests: XCTestCase {
         XCTAssertTrue(reimported.saveMediaInPublicGroups)
         XCTAssertTrue(reimported.saveMediaInPrivateChats)
     }
+
+    func testForceCopyPersistenceAndDiffBackupOmissionAndInclusion() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ayu-force-copy-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        // Default is false and MUST be omitted from diff export.
+        let defaultConfig = AyuConfiguration()
+        XCTAssertFalse(defaultConfig.forceCopy)
+        let defaultEnvelope = try AyuBackupCodec.exportDiffEnvelope(from: defaultConfig)
+        let defaultSettings = try XCTUnwrap(defaultEnvelope["settings"] as? [String: Any])
+        XCTAssertNil(defaultSettings["forceCopy"])
+        XCTAssertTrue(defaultSettings.isEmpty)
+
+        // Legacy backup JSON without `forceCopy` decodes cleanly to false.
+        let legacyBackup = #"{"schemaVersion":1,"settings":{"disableStories":true}}"#
+        let decodedLegacy = try AyuBackupCodec.importBackup(from: legacyBackup)
+        XCTAssertTrue(decodedLegacy.disableStories)
+        XCTAssertFalse(decodedLegacy.forceCopy)
+
+        // Setting forceCopy = true persists atomically and round-trips via diff export/import.
+        let storage = AyuSettingsStorage(settingsFileURL: tempDir.appendingPathComponent("settings.json"))
+        let manager = AyuSettingsManager(storage: storage, notificationCenter: NotificationCenter())
+        try manager.update { config in
+            config.forceCopy = true
+        }
+        XCTAssertTrue(manager.currentConfiguration.forceCopy)
+        XCTAssertTrue(storage.load().forceCopy)
+
+        let diffEnvelope = try AyuBackupCodec.exportDiffEnvelope(from: manager.currentConfiguration)
+        let diffSettings = try XCTUnwrap(diffEnvelope["settings"] as? [String: Any])
+        XCTAssertEqual(diffSettings["forceCopy"] as? Bool, true)
+        XCTAssertEqual(diffSettings.count, 1)
+
+        let diffData = try AyuBackupCodec.exportDiffJSON(from: manager.currentConfiguration)
+        let reimported = try AyuBackupCodec.importBackup(from: diffData)
+        XCTAssertTrue(reimported.forceCopy)
+    }
+
+    func testSharedSecretManagerUsesInMemoryStoreUnderXCTest() {
+        XCTAssertTrue(
+            AyuSecretManager.shared.currentStore is AyuInMemorySecretStore,
+            "Expected AyuSecretManager.shared to bind AyuInMemorySecretStore in XCTest"
+        )
+    }
+
+    func testSecretManagerKeyParsingSanitizationNotificationsAndFallback() {
+        let center = NotificationCenter()
+        let store = AyuInMemorySecretStore()
+        let manager = AyuSecretManager(store: store, notificationCenter: center)
+
+        let observed = LockedTestState<(count: Int, lastKey: String?, readableValue: String?)>((0, nil, nil))
+        let token = center.addObserver(
+            forName: AyuSecretManager.didChangeNotification,
+            object: manager,
+            queue: nil
+        ) { note in
+            // Re-entrant read verifies didChangeNotification is posted outside the lock.
+            let currentLlm = manager.string(forKey: .llmApiKeys)
+            let keyName = note.userInfo?[AyuSecretManager.secretKeyUserInfoKey] as? String
+            observed.withLock { state in
+                state.count += 1
+                state.lastKey = keyName
+                state.readableValue = currentLlm
+            }
+        }
+        defer { center.removeObserver(token) }
+
+        // LLM key parsing: split on `,`, `\r`, `\n`, trim whitespace, drop empty, dedup preserving order.
+        XCTAssertEqual(manager.parsedLlmApiKeys(), [])
+        manager.set("  sk-first , sk-second\n\tsk-first\r\n sk-third , , \r  sk-second  ", forKey: .llmApiKeys)
+        XCTAssertEqual(manager.parsedLlmApiKeys(), ["sk-first", "sk-second", "sk-third"])
+        XCTAssertEqual(observed.current.count, 1)
+        XCTAssertEqual(observed.current.lastKey, AyuSecretKey.llmApiKeys.rawValue)
+        XCTAssertNotNil(observed.current.readableValue)
+
+        // DeepL key sanitization: strip CR/LF, trim whitespace, nil if empty.
+        XCTAssertNil(manager.sanitizedDeepLApiKey())
+        manager.set("  deepl-\r\nkey:fx \t\n", forKey: .deepLApiKey)
+        XCTAssertEqual(manager.sanitizedDeepLApiKey(), "deepl-key:fx")
+        XCTAssertEqual(observed.current.count, 2)
+
+        manager.set("  \r\n \t ", forKey: .deepLApiKey)
+        XCTAssertNil(manager.sanitizedDeepLApiKey())
+        XCTAssertEqual(observed.current.count, 3)
+
+        // removeValue & removeAll post notifications and clear state.
+        manager.removeValue(forKey: .llmApiKeys)
+        XCTAssertNil(manager.string(forKey: .llmApiKeys))
+        XCTAssertEqual(manager.parsedLlmApiKeys(), [])
+        XCTAssertEqual(observed.current.count, 4)
+
+        manager.set("sk-temp", forKey: .apiKey)
+        manager.removeAll()
+        XCTAssertNil(manager.string(forKey: .apiKey))
+        XCTAssertEqual(observed.current.count, 6)
+
+        // Graceful in-memory fallback when Keychain throws an OSStatus error on unentitled hosts.
+        final class FailingKeychainStore: AyuSecretStoring, Sendable {
+            func string(forKey key: AyuSecretKey) throws -> String? {
+                throw AyuKeychainError.unexpectedStatus(-34018)
+            }
+            func set(_ value: String?, forKey key: AyuSecretKey) throws {
+                throw AyuKeychainError.unexpectedStatus(-34018)
+            }
+            func removeValue(forKey key: AyuSecretKey) throws {
+                throw AyuKeychainError.unexpectedStatus(-34018)
+            }
+            func removeAll() throws {
+                throw AyuKeychainError.unexpectedStatus(-34018)
+            }
+        }
+
+        manager.replaceStoreForTesting(FailingKeychainStore())
+        XCTAssertNil(manager.string(forKey: .llmApiKeys))
+        manager.set("sk-fallback-1, sk-fallback-2", forKey: .llmApiKeys)
+        XCTAssertEqual(manager.parsedLlmApiKeys(), ["sk-fallback-1", "sk-fallback-2"])
+        manager.set("  fallback-deepl\n", forKey: .deepLApiKey)
+        XCTAssertEqual(manager.sanitizedDeepLApiKey(), "fallback-deepl")
+        manager.removeValue(forKey: .deepLApiKey)
+        XCTAssertNil(manager.sanitizedDeepLApiKey())
+        manager.removeAll()
+        XCTAssertEqual(manager.parsedLlmApiKeys(), [])
+
+        // Replacing store clears fallback storage.
+        manager.set("sk-before-swap", forKey: .llmApiKeys)
+        manager.replaceStoreForTesting(AyuInMemorySecretStore())
+        XCTAssertNil(manager.string(forKey: .llmApiKeys))
+    }
 }

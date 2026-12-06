@@ -186,6 +186,49 @@ final class AyuCoreTests: XCTestCase {
         }
     }
 
+    func testHasExplicitUriScheme() {
+        let schemelessUrls = [
+            "",
+            "   \n\t ",
+            "127.0.0.1:8080/test",
+            "192.168.1.1:3000",
+            "[::1]:8080/a",
+            "my_host:8080/path",
+            "localhost:3000",
+            "LOCALHOST:8080?x=1",
+            "example.com/a:b",
+            "example.com:443/status/1",
+            "x.com/user/status/123",
+        ]
+        for url in schemelessUrls {
+            XCTAssertFalse(
+                AyuUrlHygiene.hasExplicitUriScheme(url),
+                "Expected hasExplicitUriScheme == false for '\(url)'"
+            )
+        }
+
+        let explicitSchemeUrls = [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            #"c:\windows\cmd.exe"#,
+            "ms-settings:privacy",
+            "smb://host/share",
+            "https://example.com",
+            "http://127.0.0.1:8080/test",
+            "tg://resolve?domain=ayugram",
+            "mailto:user@example.com",
+            "tel:12345",
+            "x:foo",
+            "com.example:action",
+        ]
+        for url in explicitSchemeUrls {
+            XCTAssertTrue(
+                AyuUrlHygiene.hasExplicitUriScheme(url),
+                "Expected hasExplicitUriScheme == true for '\(url)'"
+            )
+        }
+    }
+
     func testGoldenEditorWireFormatCases() throws {
         let vectors = try self.loadJSONObject("golden-vectors.v1.json")
         let hygiene = try XCTUnwrap(vectors["urlHygiene"] as? [String: Any])

@@ -146,6 +146,43 @@ public enum AyuUrlHygiene {
 
     // MARK: - Unsafe External URL Check
 
+    public static func hasExplicitUriScheme(_ urlString: String) -> Bool {
+        let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return false
+        }
+        let firstDelimiter = trimmed.firstIndex(where: { $0 == "/" || $0 == "?" || $0 == "#" }) ?? trimmed.endIndex
+        guard let colonIndex = trimmed[..<firstDelimiter].firstIndex(of: ":") else {
+            return false
+        }
+
+        let prefix = trimmed[..<colonIndex]
+        let rest = trimmed[trimmed.index(after: colonIndex)...]
+
+        if prefix.hasPrefix("[") {
+            return false
+        }
+
+        if !rest.hasPrefix("//") {
+            let portEnd = rest.firstIndex(where: { $0 == "/" || $0 == "?" || $0 == "#" }) ?? rest.endIndex
+            let portCandidate = rest[..<portEnd]
+            let isAsciiDigits = !portCandidate.isEmpty
+                && portCandidate.count <= 5
+                && portCandidate.unicodeScalars.allSatisfy { $0.value >= 0x30 && $0.value <= 0x39 }
+            if isAsciiDigits,
+               let port = Int(portCandidate),
+               (1...65535).contains(port),
+               prefix.contains(".")
+                   || prefix.contains("_")
+                   || prefix.lowercased() == "localhost"
+                   || prefix.first?.isNumber == true {
+                return false
+            }
+        }
+
+        return true
+    }
+
     public static func isUnsafeExternalUrl(_ urlString: String) -> Bool {
         let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {

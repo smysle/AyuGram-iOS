@@ -22,7 +22,24 @@ public final class AyuHistoryManager: @unchecked Sendable {
 
     private final class SharedBox: @unchecked Sendable {
         let lock = NSLock()
-        let defaultInstance = AyuHistoryManager()
+        let defaultInstance: AyuHistoryManager = {
+            let env = ProcessInfo.processInfo.environment
+            let isRunningTests = env["XCTestConfigurationFilePath"] != nil
+                || NSClassFromString("XCTestCase") != nil
+            if isRunningTests {
+                let ephemeralDirectory = FileManager.default.temporaryDirectory
+                    .appendingPathComponent(
+                        "ayugram-history-xctest-\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString)",
+                        isDirectory: true
+                    )
+                return AyuHistoryManager(
+                    databaseURL: ephemeralDirectory.appendingPathComponent("history.sqlite", isDirectory: false),
+                    mediaDirectoryURL: ephemeralDirectory.appendingPathComponent("media", isDirectory: true),
+                    secretStore: AyuInMemorySecretStore()
+                )
+            }
+            return AyuHistoryManager()
+        }()
         var overrideInstance: AyuHistoryManager?
 
         func current() -> AyuHistoryManager {
@@ -449,6 +466,71 @@ public final class AyuHistoryManager: @unchecked Sendable {
 
     public func totalMediaArchiveSizeBytes(userId: Int64? = nil) -> Int64 {
         return self.archiver.totalArchiveSizeBytes(userId: userId)
+    }
+
+    // MARK: - Regex Filters & Exclusions (Shared Single SQLCipher Handle)
+
+    public func fetchRegexFilters() throws -> [AyuRegexFilter] {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        let activeStore = try self.ensureStoreUnlocked()
+        return try activeStore.fetchRegexFilters()
+    }
+
+    public func upsertRegexFilter(_ filter: AyuRegexFilter) throws {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        let activeStore = try self.ensureStoreUnlocked()
+        try activeStore.upsertRegexFilter(filter)
+    }
+
+    public func deleteRegexFilter(id: Data) throws {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        let activeStore = try self.ensureStoreUnlocked()
+        try activeStore.deleteRegexFilter(id: id)
+    }
+
+    public func clearRegexFilters() throws {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        let activeStore = try self.ensureStoreUnlocked()
+        try activeStore.clearRegexFilters()
+    }
+
+    public func fetchGlobalFilterExclusions() throws -> [AyuFilterExclusion] {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        let activeStore = try self.ensureStoreUnlocked()
+        return try activeStore.fetchGlobalFilterExclusions()
+    }
+
+    public func addGlobalFilterExclusion(_ exclusion: AyuFilterExclusion) throws {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        let activeStore = try self.ensureStoreUnlocked()
+        try activeStore.addGlobalFilterExclusion(exclusion)
+    }
+
+    public func removeGlobalFilterExclusion(_ exclusion: AyuFilterExclusion) throws {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        let activeStore = try self.ensureStoreUnlocked()
+        try activeStore.removeGlobalFilterExclusion(exclusion)
+    }
+
+    public func applyFilterBackup(_ backup: AyuFilterBackup, replaceExisting: Bool = false) throws {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        let activeStore = try self.ensureStoreUnlocked()
+        try activeStore.applyFilterBackup(backup, replaceExisting: replaceExisting)
+    }
+
+    public func exportFilterBackup(peers: [Int64: String] = [:]) throws -> AyuFilterBackup {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        let activeStore = try self.ensureStoreUnlocked()
+        return try activeStore.exportFilterBackup(peers: peers)
     }
 
     // MARK: - Lazy Initialization & Passphrase Management

@@ -349,6 +349,7 @@ public struct AyuConfiguration: Codable, Equatable, Sendable {
     public var gifConfirmation: Bool
     public var voiceConfirmation: Bool
     public var roundConfirmation: Bool
+    public var forceCopy: Bool
 
     // Translator, privacy, URL hygiene
     public var translationProvider: String
@@ -473,6 +474,7 @@ public struct AyuConfiguration: Codable, Equatable, Sendable {
         self.gifConfirmation = false
         self.voiceConfirmation = false
         self.roundConfirmation = false
+        self.forceCopy = false
 
         self.translationProvider = "telegram"
         self.adaptiveCoverColor = true
@@ -600,6 +602,7 @@ public struct AyuConfiguration: Codable, Equatable, Sendable {
         self.gifConfirmation = try container.decodeIfPresent(Bool.self, forKey: .gifConfirmation) ?? self.gifConfirmation
         self.voiceConfirmation = try container.decodeIfPresent(Bool.self, forKey: .voiceConfirmation) ?? self.voiceConfirmation
         self.roundConfirmation = try container.decodeIfPresent(Bool.self, forKey: .roundConfirmation) ?? self.roundConfirmation
+        self.forceCopy = try container.decodeIfPresent(Bool.self, forKey: .forceCopy) ?? self.forceCopy
 
         self.translationProvider = try container.decodeIfPresent(String.self, forKey: .translationProvider) ?? self.translationProvider
         self.adaptiveCoverColor = try container.decodeIfPresent(Bool.self, forKey: .adaptiveCoverColor) ?? self.adaptiveCoverColor

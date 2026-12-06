@@ -790,6 +790,141 @@ public final class AyuHistoryStore: @unchecked Sendable {
         )
     }
 
+    // MARK: - Regex Filters & Exclusions
+
+    public func fetchRegexFilters() throws -> [AyuRegexFilter] {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        guard let handle = self.db else {
+            throw AyuHistoryStoreError.storeClosed
+        }
+        return try self.fetchRegexFiltersUnlocked(handle: handle)
+    }
+
+    public func upsertRegexFilter(_ filter: AyuRegexFilter) throws {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        guard let handle = self.db else {
+            throw AyuHistoryStoreError.storeClosed
+        }
+        try self.upsertRegexFilterUnlocked(handle: handle, filter: filter)
+    }
+
+    public func deleteRegexFilter(id: Data) throws {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        guard let handle = self.db else {
+            throw AyuHistoryStoreError.storeClosed
+        }
+
+        try self.execUnlocked("BEGIN IMMEDIATE;")
+        do {
+            try self.deleteRegexFilterUnlocked(handle: handle, id: id)
+            try self.execUnlocked("COMMIT;")
+        } catch {
+            try? self.execUnlocked("ROLLBACK;")
+            throw error
+        }
+    }
+
+    public func clearRegexFilters() throws {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        guard self.db != nil else {
+            throw AyuHistoryStoreError.storeClosed
+        }
+
+        try self.execUnlocked("BEGIN IMMEDIATE;")
+        do {
+            try self.clearRegexFiltersUnlocked()
+            try self.execUnlocked("COMMIT;")
+        } catch {
+            try? self.execUnlocked("ROLLBACK;")
+            throw error
+        }
+    }
+
+    public func fetchGlobalFilterExclusions() throws -> [AyuFilterExclusion] {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        guard let handle = self.db else {
+            throw AyuHistoryStoreError.storeClosed
+        }
+        return try self.fetchGlobalFilterExclusionsUnlocked(handle: handle)
+    }
+
+    public func addGlobalFilterExclusion(_ exclusion: AyuFilterExclusion) throws {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        guard let handle = self.db else {
+            throw AyuHistoryStoreError.storeClosed
+        }
+        try self.addGlobalFilterExclusionUnlocked(handle: handle, exclusion: exclusion)
+    }
+
+    public func removeGlobalFilterExclusion(_ exclusion: AyuFilterExclusion) throws {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        guard let handle = self.db else {
+            throw AyuHistoryStoreError.storeClosed
+        }
+        try self.removeGlobalFilterExclusionUnlocked(handle: handle, exclusion: exclusion)
+    }
+
+    public func applyFilterBackup(_ backup: AyuFilterBackup, replaceExisting: Bool = false) throws {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        guard let handle = self.db else {
+            throw AyuHistoryStoreError.storeClosed
+        }
+
+        try self.execUnlocked("BEGIN IMMEDIATE;")
+        do {
+            if replaceExisting {
+                try self.clearRegexFiltersUnlocked()
+            }
+            if let removeIds = backup.removeFiltersById {
+                for id in removeIds {
+                    try self.deleteRegexFilterUnlocked(handle: handle, id: id)
+                }
+            }
+            if let removeExclusions = backup.removeExclusions {
+                for exclusion in removeExclusions {
+                    try self.removeGlobalFilterExclusionUnlocked(handle: handle, exclusion: exclusion)
+                }
+            }
+            for filter in backup.filters {
+                try self.upsertRegexFilterUnlocked(handle: handle, filter: filter)
+            }
+            for exclusion in backup.exclusions {
+                try self.addGlobalFilterExclusionUnlocked(handle: handle, exclusion: exclusion)
+            }
+            try self.execUnlocked("COMMIT;")
+        } catch {
+            try? self.execUnlocked("ROLLBACK;")
+            throw error
+        }
+    }
+
+    public func exportFilterBackup(peers: [Int64: String] = [:]) throws -> AyuFilterBackup {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        guard let handle = self.db else {
+            throw AyuHistoryStoreError.storeClosed
+        }
+
+        let filters = try self.fetchRegexFiltersUnlocked(handle: handle)
+        let exclusions = try self.fetchGlobalFilterExclusionsUnlocked(handle: handle)
+        return AyuFilterBackup(
+            version: AyuFilterBackupCodec.backupVersion,
+            filters: filters,
+            exclusions: exclusions,
+            removeFiltersById: nil,
+            removeExclusions: nil,
+            peers: peers
+        )
+    }
+
     // MARK: - Schema & Migration
 
     private func configureAndMigrateUnlocked() throws {
@@ -1217,6 +1352,226 @@ public final class AyuHistoryStore: @unchecked Sendable {
             fileName: Self.readOptionalText(statement, index: offset + 17),
             entitiesJson: Self.readOptionalText(statement, index: offset + 18)
         )
+    }
+
+    // MARK: - Internal Regex Filter SQL Helpers
+
+    private func fetchRegexFiltersUnlocked(handle: OpaquePointer) throws -> [AyuRegexFilter] {
+        let sql = """
+        SELECT id, text, enabled, reversed, caseInsensitive, dialogId
+        FROM RegexFilter
+        ORDER BY rowid ASC;
+        """
+        var stmt: OpaquePointer?
+        let prepareRc = sqlite3_prepare_v2(handle, sql, -1, &stmt, nil)
+        guard prepareRc == SQLITE_OK, let statement = stmt else {
+            throw AyuHistoryStoreError.sqlFailed(code: prepareRc, message: String(cString: sqlite3_errmsg(handle)))
+        }
+        defer { sqlite3_finalize(statement) }
+
+        var results: [AyuRegexFilter] = []
+        while true {
+            let stepRc = sqlite3_step(statement)
+            if stepRc == SQLITE_ROW {
+                let id = Self.readBlob(statement, index: 0)
+                let text = Self.readOptionalText(statement, index: 1) ?? ""
+                let enabled = sqlite3_column_int64(statement, 2) != 0
+                let reversed = sqlite3_column_int64(statement, 3) != 0
+                let caseInsensitive = sqlite3_column_int64(statement, 4) != 0
+                let dialogId: Int64? = sqlite3_column_type(statement, 5) == SQLITE_NULL
+                    ? nil
+                    : sqlite3_column_int64(statement, 5)
+                results.append(
+                    AyuRegexFilter(
+                        id: id,
+                        text: text,
+                        enabled: enabled,
+                        reversed: reversed,
+                        caseInsensitive: caseInsensitive,
+                        dialogId: dialogId
+                    )
+                )
+            } else if stepRc == SQLITE_DONE {
+                break
+            } else {
+                throw AyuHistoryStoreError.sqlFailed(code: stepRc, message: String(cString: sqlite3_errmsg(handle)))
+            }
+        }
+        return results
+    }
+
+    private func upsertRegexFilterUnlocked(handle: OpaquePointer, filter: AyuRegexFilter) throws {
+        let sql = """
+        INSERT OR REPLACE INTO RegexFilter (id, text, enabled, reversed, caseInsensitive, dialogId)
+        VALUES (?, ?, ?, ?, ?, ?);
+        """
+        var stmt: OpaquePointer?
+        let prepareRc = sqlite3_prepare_v2(handle, sql, -1, &stmt, nil)
+        guard prepareRc == SQLITE_OK, let statement = stmt else {
+            throw AyuHistoryStoreError.sqlFailed(code: prepareRc, message: String(cString: sqlite3_errmsg(handle)))
+        }
+        defer { sqlite3_finalize(statement) }
+
+        Self.bindBlob(statement, index: 1, value: filter.id)
+        sqlite3_bind_text(statement, 2, filter.text, -1, Self.sqliteTransient)
+        sqlite3_bind_int64(statement, 3, filter.enabled ? 1 : 0)
+        sqlite3_bind_int64(statement, 4, filter.reversed ? 1 : 0)
+        sqlite3_bind_int64(statement, 5, filter.caseInsensitive ? 1 : 0)
+        if let dialogId = filter.dialogId {
+            sqlite3_bind_int64(statement, 6, dialogId)
+        } else {
+            sqlite3_bind_null(statement, 6)
+        }
+
+        let stepRc = sqlite3_step(statement)
+        guard stepRc == SQLITE_DONE else {
+            throw AyuHistoryStoreError.sqlFailed(code: stepRc, message: String(cString: sqlite3_errmsg(handle)))
+        }
+    }
+
+    private func deleteRegexFilterUnlocked(handle: OpaquePointer, id: Data) throws {
+        let deleteFilterSql = "DELETE FROM RegexFilter WHERE id = ?;"
+        var filterStmt: OpaquePointer?
+        let filterPrepareRc = sqlite3_prepare_v2(handle, deleteFilterSql, -1, &filterStmt, nil)
+        guard filterPrepareRc == SQLITE_OK, let filterStatement = filterStmt else {
+            throw AyuHistoryStoreError.sqlFailed(code: filterPrepareRc, message: String(cString: sqlite3_errmsg(handle)))
+        }
+        defer { sqlite3_finalize(filterStatement) }
+
+        Self.bindBlob(filterStatement, index: 1, value: id)
+        let filterStepRc = sqlite3_step(filterStatement)
+        guard filterStepRc == SQLITE_DONE else {
+            throw AyuHistoryStoreError.sqlFailed(code: filterStepRc, message: String(cString: sqlite3_errmsg(handle)))
+        }
+
+        let deleteExclusionsSql = "DELETE FROM RegexFilterGlobalExclusion WHERE filterId = ?;"
+        var exclStmt: OpaquePointer?
+        let exclPrepareRc = sqlite3_prepare_v2(handle, deleteExclusionsSql, -1, &exclStmt, nil)
+        guard exclPrepareRc == SQLITE_OK, let exclStatement = exclStmt else {
+            throw AyuHistoryStoreError.sqlFailed(code: exclPrepareRc, message: String(cString: sqlite3_errmsg(handle)))
+        }
+        defer { sqlite3_finalize(exclStatement) }
+
+        Self.bindBlob(exclStatement, index: 1, value: id)
+        let exclStepRc = sqlite3_step(exclStatement)
+        guard exclStepRc == SQLITE_DONE else {
+            throw AyuHistoryStoreError.sqlFailed(code: exclStepRc, message: String(cString: sqlite3_errmsg(handle)))
+        }
+    }
+
+    private func clearRegexFiltersUnlocked() throws {
+        try self.execUnlocked("DELETE FROM RegexFilterGlobalExclusion;")
+        try self.execUnlocked("DELETE FROM RegexFilter;")
+    }
+
+    private func fetchGlobalFilterExclusionsUnlocked(handle: OpaquePointer) throws -> [AyuFilterExclusion] {
+        let sql = """
+        SELECT dialogId, filterId
+        FROM RegexFilterGlobalExclusion
+        ORDER BY fakeId ASC;
+        """
+        var stmt: OpaquePointer?
+        let prepareRc = sqlite3_prepare_v2(handle, sql, -1, &stmt, nil)
+        guard prepareRc == SQLITE_OK, let statement = stmt else {
+            throw AyuHistoryStoreError.sqlFailed(code: prepareRc, message: String(cString: sqlite3_errmsg(handle)))
+        }
+        defer { sqlite3_finalize(statement) }
+
+        var results: [AyuFilterExclusion] = []
+        while true {
+            let stepRc = sqlite3_step(statement)
+            if stepRc == SQLITE_ROW {
+                let dialogId = sqlite3_column_int64(statement, 0)
+                let filterId = Self.readBlob(statement, index: 1)
+                results.append(AyuFilterExclusion(dialogId: dialogId, filterId: filterId))
+            } else if stepRc == SQLITE_DONE {
+                break
+            } else {
+                throw AyuHistoryStoreError.sqlFailed(code: stepRc, message: String(cString: sqlite3_errmsg(handle)))
+            }
+        }
+        return results
+    }
+
+    private func addGlobalFilterExclusionUnlocked(handle: OpaquePointer, exclusion: AyuFilterExclusion) throws {
+        let existsSql = """
+        SELECT 1 FROM RegexFilterGlobalExclusion
+        WHERE dialogId = ? AND filterId = ?
+        LIMIT 1;
+        """
+        var existsStmt: OpaquePointer?
+        let existsPrepareRc = sqlite3_prepare_v2(handle, existsSql, -1, &existsStmt, nil)
+        guard existsPrepareRc == SQLITE_OK, let existsStatement = existsStmt else {
+            throw AyuHistoryStoreError.sqlFailed(code: existsPrepareRc, message: String(cString: sqlite3_errmsg(handle)))
+        }
+        defer { sqlite3_finalize(existsStatement) }
+
+        sqlite3_bind_int64(existsStatement, 1, exclusion.dialogId)
+        Self.bindBlob(existsStatement, index: 2, value: exclusion.filterId)
+
+        let existsStepRc = sqlite3_step(existsStatement)
+        if existsStepRc == SQLITE_ROW {
+            return
+        }
+        guard existsStepRc == SQLITE_DONE else {
+            throw AyuHistoryStoreError.sqlFailed(code: existsStepRc, message: String(cString: sqlite3_errmsg(handle)))
+        }
+
+        let insertSql = """
+        INSERT INTO RegexFilterGlobalExclusion (dialogId, filterId)
+        VALUES (?, ?);
+        """
+        var insertStmt: OpaquePointer?
+        let insertPrepareRc = sqlite3_prepare_v2(handle, insertSql, -1, &insertStmt, nil)
+        guard insertPrepareRc == SQLITE_OK, let insertStatement = insertStmt else {
+            throw AyuHistoryStoreError.sqlFailed(code: insertPrepareRc, message: String(cString: sqlite3_errmsg(handle)))
+        }
+        defer { sqlite3_finalize(insertStatement) }
+
+        sqlite3_bind_int64(insertStatement, 1, exclusion.dialogId)
+        Self.bindBlob(insertStatement, index: 2, value: exclusion.filterId)
+
+        let insertStepRc = sqlite3_step(insertStatement)
+        guard insertStepRc == SQLITE_DONE else {
+            throw AyuHistoryStoreError.sqlFailed(code: insertStepRc, message: String(cString: sqlite3_errmsg(handle)))
+        }
+    }
+
+    private func removeGlobalFilterExclusionUnlocked(handle: OpaquePointer, exclusion: AyuFilterExclusion) throws {
+        let sql = "DELETE FROM RegexFilterGlobalExclusion WHERE dialogId = ? AND filterId = ?;"
+        var stmt: OpaquePointer?
+        let prepareRc = sqlite3_prepare_v2(handle, sql, -1, &stmt, nil)
+        guard prepareRc == SQLITE_OK, let statement = stmt else {
+            throw AyuHistoryStoreError.sqlFailed(code: prepareRc, message: String(cString: sqlite3_errmsg(handle)))
+        }
+        defer { sqlite3_finalize(statement) }
+
+        sqlite3_bind_int64(statement, 1, exclusion.dialogId)
+        Self.bindBlob(statement, index: 2, value: exclusion.filterId)
+
+        let stepRc = sqlite3_step(statement)
+        guard stepRc == SQLITE_DONE else {
+            throw AyuHistoryStoreError.sqlFailed(code: stepRc, message: String(cString: sqlite3_errmsg(handle)))
+        }
+    }
+
+    private static func bindBlob(_ statement: OpaquePointer, index: Int32, value: Data) {
+        if value.isEmpty {
+            var emptyByte: UInt8 = 0
+            sqlite3_bind_blob(statement, index, &emptyByte, 0, Self.sqliteTransient)
+            return
+        }
+        value.withUnsafeBytes { rawBuffer in
+            _ = sqlite3_bind_blob(statement, index, rawBuffer.baseAddress, Int32(rawBuffer.count), Self.sqliteTransient)
+        }
+    }
+
+    private static func readBlob(_ statement: OpaquePointer, index: Int32) -> Data {
+        let byteCount = Int(sqlite3_column_bytes(statement, index))
+        guard byteCount > 0, let ptr = sqlite3_column_blob(statement, index) else {
+            return Data()
+        }
+        return Data(bytes: ptr, count: byteCount)
     }
 
     private static func bindOptionalText(_ statement: OpaquePointer, index: Int32, value: String?) {
