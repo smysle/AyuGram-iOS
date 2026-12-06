@@ -81,7 +81,15 @@ internal enum AyuM2FiltersBackupPresenter {
         do {
             let data = try AyuFilterManager.shared.exportBackupJSON(prettyPrinted: true)
             guard let jsonString = String(data: data, encoding: .utf8) else {
-                AyuToastHelper.show(message: "Filter Backup Encoding Failed", in: host, palette: palette)
+                AyuToastHelper.show(
+                    message: AyuUIL10n.text(
+                        en: "Filter Backup Encoding Failed",
+                        zhHans: "过滤规则备份编码失败",
+                        ru: "Ошибка кодирования резервной копии фильтров"
+                    ),
+                    in: host,
+                    palette: palette
+                )
                 return
             }
 
@@ -107,9 +115,25 @@ internal enum AyuM2FiltersBackupPresenter {
                 sourceIndexPath: sourceIndexPath
             )
             host.present(activityVC, animated: true)
-            AyuToastHelper.show(message: "Filters Backup Copied to Clipboard", in: host, palette: palette)
+            AyuToastHelper.show(
+                message: AyuUIL10n.text(
+                    en: "Filters Backup Copied to Clipboard",
+                    zhHans: "过滤规则备份已复制到剪贴板",
+                    ru: "Резервная копия фильтров скопирована"
+                ),
+                in: host,
+                palette: palette
+            )
         } catch {
-            AyuToastHelper.show(message: "Failed to Export Filters Backup", in: host, palette: palette)
+            AyuToastHelper.show(
+                message: AyuUIL10n.text(
+                    en: "Failed to Export Filters Backup",
+                    zhHans: "导出过滤规则备份失败",
+                    ru: "Не удалось экспортировать фильтры"
+                ),
+                in: host,
+                palette: palette
+            )
         }
     }
 
@@ -119,8 +143,12 @@ internal enum AyuM2FiltersBackupPresenter {
         onImported: (() -> Void)? = nil
     ) {
         let alert = UIAlertController(
-            title: "Import Filters Backup",
-            message: "Paste a v2 AyuGram filters JSON backup below or import directly from clipboard.",
+            title: AyuLocalization.string(.filtersImportV2),
+            message: AyuUIL10n.text(
+                en: "Paste a v2 AyuGram filters JSON backup below or import directly from clipboard.",
+                zhHans: "在下方粘贴 v2 格式的 AyuGram 过滤规则 JSON 备份，或直接从剪贴板导入。",
+                ru: "Вставьте резервную копию фильтров AyuGram (v2 JSON) ниже или импортируйте из буфера обмена."
+            ),
             preferredStyle: .alert
         )
         alert.overrideUserInterfaceStyle = palette.overrideUserInterfaceStyle
@@ -128,46 +156,73 @@ internal enum AyuM2FiltersBackupPresenter {
             textField.placeholder = "{\"version\": 2, \"filters\": [ ... ]}"
             textField.clearButtonMode = .whileEditing
         }
-        alert.addAction(UIAlertAction(title: "Merge from Clipboard", style: .default) { [weak host] _ in
-            guard let host = host else {
-                return
+        alert.addAction(
+            UIAlertAction(
+                title: AyuUIL10n.text(
+                    en: "Merge from Clipboard",
+                    zhHans: "从剪贴板合并导入",
+                    ru: "Объединить из буфера"
+                ),
+                style: .default
+            ) { [weak host] _ in
+                guard let host = host else {
+                    return
+                }
+                let pasted = UIPasteboard.general.string ?? ""
+                Self.applyImportedFilters(
+                    jsonString: pasted,
+                    replaceExisting: false,
+                    host: host,
+                    palette: palette,
+                    onImported: onImported
+                )
             }
-            let pasted = UIPasteboard.general.string ?? ""
-            Self.applyImportedFilters(
-                jsonString: pasted,
-                replaceExisting: false,
-                host: host,
-                palette: palette,
-                onImported: onImported
-            )
-        })
-        alert.addAction(UIAlertAction(title: "Replace from Clipboard", style: .destructive) { [weak host] _ in
-            guard let host = host else {
-                return
+        )
+        alert.addAction(
+            UIAlertAction(
+                title: AyuUIL10n.text(
+                    en: "Replace from Clipboard",
+                    zhHans: "从剪贴板覆盖导入",
+                    ru: "Заменить из буфера"
+                ),
+                style: .destructive
+            ) { [weak host] _ in
+                guard let host = host else {
+                    return
+                }
+                let pasted = UIPasteboard.general.string ?? ""
+                Self.applyImportedFilters(
+                    jsonString: pasted,
+                    replaceExisting: true,
+                    host: host,
+                    palette: palette,
+                    onImported: onImported
+                )
             }
-            let pasted = UIPasteboard.general.string ?? ""
-            Self.applyImportedFilters(
-                jsonString: pasted,
-                replaceExisting: true,
-                host: host,
-                palette: palette,
-                onImported: onImported
-            )
-        })
-        alert.addAction(UIAlertAction(title: "Merge Pasted Text", style: .default) { [weak host, weak alert] _ in
-            guard let host = host else {
-                return
+        )
+        alert.addAction(
+            UIAlertAction(
+                title: AyuUIL10n.text(
+                    en: "Merge Pasted Text",
+                    zhHans: "合并粘贴的内容",
+                    ru: "Объединить вставленный текст"
+                ),
+                style: .default
+            ) { [weak host, weak alert] _ in
+                guard let host = host else {
+                    return
+                }
+                let text = alert?.textFields?.first?.text ?? ""
+                Self.applyImportedFilters(
+                    jsonString: text,
+                    replaceExisting: false,
+                    host: host,
+                    palette: palette,
+                    onImported: onImported
+                )
             }
-            let text = alert?.textFields?.first?.text ?? ""
-            Self.applyImportedFilters(
-                jsonString: text,
-                replaceExisting: false,
-                host: host,
-                palette: palette,
-                onImported: onImported
-            )
-        })
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        )
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.cancel), style: .cancel))
         host.present(alert, animated: true)
     }
 
@@ -180,7 +235,15 @@ internal enum AyuM2FiltersBackupPresenter {
     ) {
         let trimmed = jsonString.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            AyuToastHelper.show(message: "Filters JSON is empty", in: host, palette: palette)
+            AyuToastHelper.show(
+                message: AyuUIL10n.text(
+                    en: "Filters JSON is empty",
+                    zhHans: "过滤规则 JSON 为空",
+                    ru: "JSON фильтров пуст"
+                ),
+                in: host,
+                palette: palette
+            )
             return
         }
 
@@ -190,42 +253,89 @@ internal enum AyuM2FiltersBackupPresenter {
                 replaceExisting: replaceExisting
             )
             let count = backup.filters.count
-            let label = count == 1 ? "1 filter" : "\(count) filters"
-            let verb = replaceExisting ? "Replaced with" : "Imported"
-            AyuToastHelper.show(message: "\(verb) \(label)", in: host, palette: palette)
+            let toastMessage: String
+            if replaceExisting {
+                toastMessage = AyuUIL10n.format(
+                    en: count == 1 ? "Replaced with 1 filter" : "Replaced with %d filters",
+                    zhHans: "已覆盖导入 %d 条过滤规则",
+                    ru: "Заменено фильтрами: %d",
+                    count
+                )
+            } else {
+                toastMessage = AyuLocalization.format(.filtersImported, count)
+            }
+            AyuToastHelper.show(message: toastMessage, in: host, palette: palette)
             onImported?()
         } catch let backupError as AyuFilterBackupError {
             let reason: String
             switch backupError {
             case .invalidJSON:
-                reason = "The provided text is not valid JSON."
+                reason = AyuUIL10n.text(
+                    en: "The provided text is not valid JSON.",
+                    zhHans: "提供的内容不是有效的 JSON 格式。",
+                    ru: "Указанный текст не является корректным JSON."
+                )
             case .rootNotObject:
-                reason = "Backup JSON root must be an object."
+                reason = AyuUIL10n.text(
+                    en: "Backup JSON root must be an object.",
+                    zhHans: "备份 JSON 的根节点必须是一个对象。",
+                    ru: "Корневой элемент JSON должен быть объектом."
+                )
             case let .unsupportedVersion(version):
-                reason = "Unsupported filter backup version \(version) (expected 1 or 2)."
+                reason = AyuUIL10n.format(
+                    en: "Unsupported filter backup version %d (expected 1 or 2).",
+                    zhHans: "不支持的过滤规则备份版本 %d（应为 1 或 2）。",
+                    ru: "Неподдерживаемая версия резервной копии фильтров: %d (ожидается 1 или 2).",
+                    version
+                )
             case .missingVersion:
-                reason = "Missing required \"version\" field in filter backup."
+                reason = AyuUIL10n.text(
+                    en: "Missing required \"version\" field in filter backup.",
+                    zhHans: "过滤规则备份缺少必需的 \"version\" 字段。",
+                    ru: "Отсутствует обязательное поле \"version\" в резервной копии фильтров."
+                )
             case let .invalidField(field):
-                reason = "Invalid field \"\(field)\" in filter backup."
+                reason = AyuUIL10n.format(
+                    en: "Invalid field \"%@\" in filter backup.",
+                    zhHans: "过滤规则备份中的字段 \"%@\" 无效。",
+                    ru: "Некорректное поле \"%@\" в резервной копии фильтров.",
+                    field
+                )
             case .encodingFailed:
-                reason = "Failed to encode filter backup."
+                reason = AyuUIL10n.text(
+                    en: "Failed to encode filter backup.",
+                    zhHans: "过滤规则备份编码失败。",
+                    ru: "Не удалось закодировать резервную копию фильтров."
+                )
             }
             let errorAlert = UIAlertController(
-                title: "Filter Import Failed",
+                title: AyuUIL10n.text(
+                    en: "Filter Import Failed",
+                    zhHans: "导入过滤规则失败",
+                    ru: "Ошибка импорта фильтров"
+                ),
                 message: reason,
                 preferredStyle: .alert
             )
             errorAlert.overrideUserInterfaceStyle = palette.overrideUserInterfaceStyle
-            errorAlert.addAction(UIAlertAction(title: "OK", style: .default))
+            errorAlert.addAction(UIAlertAction(title: AyuLocalization.string(.ok), style: .default))
             host.present(errorAlert, animated: true)
         } catch {
             let errorAlert = UIAlertController(
-                title: "Filter Import Failed",
-                message: "Could not apply imported filters backup.",
+                title: AyuUIL10n.text(
+                    en: "Filter Import Failed",
+                    zhHans: "导入过滤规则失败",
+                    ru: "Ошибка импорта фильтров"
+                ),
+                message: AyuUIL10n.text(
+                    en: "Could not apply imported filters backup.",
+                    zhHans: "无法应用导入的过滤规则备份。",
+                    ru: "Не удалось применить резервную копию фильтров."
+                ),
                 preferredStyle: .alert
             )
             errorAlert.overrideUserInterfaceStyle = palette.overrideUserInterfaceStyle
-            errorAlert.addAction(UIAlertAction(title: "OK", style: .default))
+            errorAlert.addAction(UIAlertAction(title: AyuLocalization.string(.ok), style: .default))
             host.present(errorAlert, animated: true)
         }
     }
@@ -529,6 +639,8 @@ internal final class AyuM2RawTextEditorViewController: UIViewController, AyuThem
     private let headerLabel = UILabel()
     private let errorLabel = UILabel()
     private let textView = UITextView()
+    private var defaultBarButtonItem: UIBarButtonItem?
+    private nonisolated(unsafe) var localizationObserver: NSObjectProtocol?
 
     init(
         title: String,
@@ -556,33 +668,51 @@ internal final class AyuM2RawTextEditorViewController: UIViewController, AyuThem
         fatalError("init(coder:) has not been implemented")
     }
 
+    deinit {
+        if let observer = self.localizationObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
 
         self.navigationItem.leftBarButtonItem = UIBarButtonItem(
-            barButtonSystemItem: .cancel,
+            title: AyuLocalization.string(.cancel),
+            style: .plain,
             target: self,
             action: #selector(self.cancelTapped)
         )
 
         var rightItems: [UIBarButtonItem] = [
             UIBarButtonItem(
-                barButtonSystemItem: .save,
+                title: AyuLocalization.string(.save),
+                style: .done,
                 target: self,
                 action: #selector(self.saveTapped)
             ),
         ]
         if self.defaultText != nil {
-            rightItems.append(
-                UIBarButtonItem(
-                    title: "Default",
-                    style: .plain,
-                    target: self,
-                    action: #selector(self.resetDefaultTapped)
-                )
+            let defaultItem = UIBarButtonItem(
+                title: AyuLocalization.string(.deepLFormalityDefault),
+                style: .plain,
+                target: self,
+                action: #selector(self.resetDefaultTapped)
             )
+            self.defaultBarButtonItem = defaultItem
+            rightItems.append(defaultItem)
         }
         self.navigationItem.rightBarButtonItems = rightItems
+
+        self.localizationObserver = NotificationCenter.default.addObserver(
+            forName: AyuLocalization.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.reloadLocalization()
+            }
+        }
 
         self.headerLabel.translatesAutoresizingMaskIntoConstraints = false
         self.headerLabel.text = self.headerText
@@ -635,6 +765,12 @@ internal final class AyuM2RawTextEditorViewController: UIViewController, AyuThem
         self.textView.tintColor = palette.accentColor
         self.navigationItem.leftBarButtonItem?.tintColor = palette.accentColor
         self.navigationItem.rightBarButtonItems?.forEach { $0.tintColor = palette.accentColor }
+    }
+
+    func reloadLocalization() {
+        self.navigationItem.leftBarButtonItem?.title = AyuLocalization.string(.cancel)
+        self.navigationItem.rightBarButtonItems?.first?.title = AyuLocalization.string(.save)
+        self.defaultBarButtonItem?.title = AyuLocalization.string(.deepLFormalityDefault)
     }
 
     @objc private func cancelTapped() {

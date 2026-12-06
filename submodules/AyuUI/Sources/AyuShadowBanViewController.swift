@@ -12,11 +12,12 @@ public final class AyuShadowBanViewController: UITableViewController, AyuThemeab
 
     private nonisolated(unsafe) var settingsObserver: NSObjectProtocol?
     private nonisolated(unsafe) var filterObserver: NSObjectProtocol?
+    private nonisolated(unsafe) var localizationObserver: NSObjectProtocol?
 
     public init(palette: AyuThemePalette = AyuThemePalette()) {
         self.palette = palette
         super.init(style: .insetGrouped)
-        self.title = "Shadow Ban List"
+        self.title = AyuLocalization.string(.shadowBanList)
     }
 
     @available(*, unavailable)
@@ -29,6 +30,9 @@ public final class AyuShadowBanViewController: UITableViewController, AyuThemeab
             NotificationCenter.default.removeObserver(observer)
         }
         if let observer = self.filterObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        if let observer = self.localizationObserver {
             NotificationCenter.default.removeObserver(observer)
         }
     }
@@ -68,6 +72,16 @@ public final class AyuShadowBanViewController: UITableViewController, AyuThemeab
             }
         }
 
+        self.localizationObserver = NotificationCenter.default.addObserver(
+            forName: AyuLocalization.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.reloadLocalization()
+            }
+        }
+
         self.applyThemePalette(self.palette)
         self.reloadEntries()
     }
@@ -100,6 +114,11 @@ public final class AyuShadowBanViewController: UITableViewController, AyuThemeab
         }
     }
 
+    public func reloadLocalization() {
+        self.title = AyuLocalization.string(.shadowBanList)
+        self.reloadEntries()
+    }
+
     // MARK: - Data Loading
 
     private func reloadEntries() {
@@ -114,7 +133,7 @@ public final class AyuShadowBanViewController: UITableViewController, AyuThemeab
     private func updateEmptyState() {
         if self.rows.isEmpty {
             let label = UILabel()
-            label.text = "No shadow-banned peers.\nTap + to add a User ID (+) or Channel ID (-)."
+            label.text = "\(AyuLocalization.string(.shadowBanEmpty))\n\(AyuLocalization.string(.shadowBanAddPrompt))"
             label.textAlignment = .center
             label.numberOfLines = 0
             label.font = UIFont.preferredFont(forTextStyle: .subheadline)
@@ -129,18 +148,18 @@ public final class AyuShadowBanViewController: UITableViewController, AyuThemeab
 
     @objc private func addShadowBanTapped() {
         let alert = UIAlertController(
-            title: "Add Shadow Ban",
-            message: "Enter a signed bare Dialog ID (positive for a User, negative for a Channel).",
+            title: AyuLocalization.string(.shadowBanAddTitle),
+            message: AyuLocalization.string(.shadowBanAddPrompt),
             preferredStyle: .alert
         )
         alert.overrideUserInterfaceStyle = self.palette.overrideUserInterfaceStyle
         alert.addTextField { textField in
-            textField.placeholder = "e.g. 123456789 or -123456789"
+            textField.placeholder = "123456789 / -123456789"
             textField.keyboardType = .numbersAndPunctuation
             textField.clearButtonMode = .whileEditing
         }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Add", style: .default) { [weak self, weak alert] _ in
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.cancel), style: .cancel))
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.add), style: .default) { [weak self, weak alert] _ in
             guard let self = self else {
                 return
             }
@@ -148,7 +167,11 @@ public final class AyuShadowBanViewController: UITableViewController, AyuThemeab
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             guard let parsedId = Int64(rawText), parsedId != 0 else {
                 AyuToastHelper.show(
-                    message: "Enter a valid non-zero numeric Dialog ID",
+                    message: AyuUIL10n.text(
+                        en: "Enter a valid non-zero numeric Dialog ID",
+                        zhHans: "请输入有效的非零数字对话 ID",
+                        ru: "Введите корректный ненулевой числовой ID"
+                    ),
                     in: self,
                     palette: self.palette
                 )
@@ -158,13 +181,13 @@ public final class AyuShadowBanViewController: UITableViewController, AyuThemeab
                 try AyuFilterManager.shared.addShadowBan(dialogId: parsedId)
                 self.reloadEntries()
                 AyuToastHelper.show(
-                    message: "Shadow Banned \(parsedId)",
+                    message: AyuLocalization.string(.toastShadowBanned),
                     in: self,
                     palette: self.palette
                 )
             } catch {
                 AyuToastHelper.show(
-                    message: "Failed to Add Shadow Ban",
+                    message: AyuLocalization.string(.couldNotSaveSetting),
                     in: self,
                     palette: self.palette
                 )
@@ -175,13 +198,22 @@ public final class AyuShadowBanViewController: UITableViewController, AyuThemeab
 
     private func presentClearAllConfirmation() {
         let alert = UIAlertController(
-            title: "Clear Shadow Ban List?",
-            message: "All \(self.rows.count) shadow-banned peers will be unbanned.",
+            title: AyuUIL10n.text(
+                en: "Clear Shadow Ban List?",
+                zhHans: "清空暗影屏蔽列表？",
+                ru: "Очистить список теневого бана?"
+            ),
+            message: AyuUIL10n.format(
+                en: "All %d shadow-banned peers will be unbanned.",
+                zhHans: "将取消屏蔽全部 %d 个对象。",
+                ru: "Теневой бан будет снят со всех объектов (%d).",
+                self.rows.count
+            ),
             preferredStyle: .alert
         )
         alert.overrideUserInterfaceStyle = self.palette.overrideUserInterfaceStyle
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Clear All", style: .destructive) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.cancel), style: .cancel))
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.clear), style: .destructive) { [weak self] _ in
             guard let self = self else {
                 return
             }
@@ -191,9 +223,21 @@ public final class AyuShadowBanViewController: UITableViewController, AyuThemeab
                 }
                 AyuFilterManager.shared.clearHiddenMessagesTracking()
                 self.reloadEntries()
-                AyuToastHelper.show(message: "Shadow Ban List Cleared", in: self, palette: self.palette)
+                AyuToastHelper.show(
+                    message: AyuUIL10n.text(
+                        en: "Shadow Ban List Cleared",
+                        zhHans: "已清空暗影屏蔽列表",
+                        ru: "Список теневого бана очищен"
+                    ),
+                    in: self,
+                    palette: self.palette
+                )
             } catch {
-                AyuToastHelper.show(message: "Failed to Clear List", in: self, palette: self.palette)
+                AyuToastHelper.show(
+                    message: AyuLocalization.string(.couldNotSaveSetting),
+                    in: self,
+                    palette: self.palette
+                )
             }
         })
         self.present(alert, animated: true)
@@ -213,14 +257,18 @@ public final class AyuShadowBanViewController: UITableViewController, AyuThemeab
         guard section == 0 else {
             return nil
         }
-        return "Shadow-Banned Peers (\(self.rows.count))"
+        return "\(AyuLocalization.string(.shadowBanTitle)) (\(self.rows.count))"
     }
 
     public override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         guard section == 0 else {
             return nil
         }
-        return "Messages, forwards, and replies from these peers are hidden locally when Filters are enabled. Tap to copy ID or swipe left to unban."
+        return AyuUIL10n.text(
+            en: "Messages, forwards, and replies from these peers are hidden locally when Filters are enabled. Tap to copy ID or swipe left to unban.",
+            zhHans: "启用过滤后，来自这些对象的消息、转发和回复将在本地隐藏。点击可复制 ID，向左滑动可取消屏蔽。",
+            ru: "Сообщения, пересылки и ответы от этих пользователей скрываются локально при включённых фильтрах. Нажмите для копирования ID или смахните влево для удаления."
+        )
     }
 
     public override func tableView(
@@ -235,7 +283,11 @@ public final class AyuShadowBanViewController: UITableViewController, AyuThemeab
                 return UITableViewCell()
             }
             cell.configure(
-                title: "Clear All Shadow Bans",
+                title: AyuUIL10n.text(
+                    en: "Clear All Shadow Bans",
+                    zhHans: "清空全部暗影屏蔽",
+                    ru: "Очистить весь теневой бан"
+                ),
                 isDestructive: true,
                 palette: self.palette
             )
@@ -251,7 +303,7 @@ public final class AyuShadowBanViewController: UITableViewController, AyuThemeab
         let row = self.rows[indexPath.row]
         cell.configure(
             title: row.formattedId,
-            subtitle: "Dialog ID",
+            subtitle: AyuUIL10n.text(en: "Dialog ID", zhHans: "对话 ID", ru: "ID диалога"),
             value: row.kindLabel,
             valueColor: self.palette.accentColor,
             showsDisclosure: false,
@@ -279,12 +331,16 @@ public final class AyuShadowBanViewController: UITableViewController, AyuThemeab
             try AyuFilterManager.shared.removeShadowBan(dialogId: target.dialogId)
             self.reloadEntries()
             AyuToastHelper.show(
-                message: "Removed \(target.formattedId)",
+                message: AyuLocalization.string(.toastUnshadowBanned),
                 in: self,
                 palette: self.palette
             )
         } catch {
-            AyuToastHelper.show(message: "Failed to Remove Shadow Ban", in: self, palette: self.palette)
+            AyuToastHelper.show(
+                message: AyuLocalization.string(.couldNotSaveSetting),
+                in: self,
+                palette: self.palette
+            )
         }
     }
 
@@ -302,7 +358,7 @@ public final class AyuShadowBanViewController: UITableViewController, AyuThemeab
         let row = self.rows[indexPath.row]
         AyuToastHelper.copyToClipboard(
             row.formattedId,
-            feedbackMessage: "Copied ID \(row.formattedId)",
+            feedbackMessage: AyuLocalization.format(.copiedValue, row.formattedId),
             in: self,
             palette: self.palette
         )

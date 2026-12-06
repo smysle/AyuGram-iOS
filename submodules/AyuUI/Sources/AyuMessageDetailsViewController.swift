@@ -1,4 +1,5 @@
 #if canImport(UIKit)
+import AyuSettings
 import Foundation
 import UIKit
 
@@ -8,8 +9,9 @@ public final class AyuMessageDetailsViewController: UITableViewController, AyuTh
     private static let copyAllCellReuseIdentifier = "AyuMessageDetailCopyAllCell"
 
     private let payload: AyuMessageDetailsPayload
-    private let sections: [AyuMessageDetailSection]
+    private var sections: [AyuMessageDetailSection]
     private var palette: AyuThemePalette
+    private nonisolated(unsafe) var localizationObserver: NSObjectProtocol?
 
     public init(
         payload: AyuMessageDetailsPayload,
@@ -19,12 +21,18 @@ public final class AyuMessageDetailsViewController: UITableViewController, AyuTh
         self.sections = AyuMessageDetailsBuilder.buildSections(from: payload)
         self.palette = palette
         super.init(style: .insetGrouped)
-        self.title = "Message Details"
+        self.title = AyuLocalization.string(.messageDetailsTitle)
     }
 
     @available(*, unavailable)
     public required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        if let observer = self.localizationObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     public override func viewDidLoad() {
@@ -37,11 +45,21 @@ public final class AyuMessageDetailsViewController: UITableViewController, AyuTh
         self.tableView.cellLayoutMarginsFollowReadableWidth = true
 
         self.navigationItem.rightBarButtonItem = UIBarButtonItem(
-            title: "Copy All",
+            title: Self.copyAllButtonTitle,
             style: .plain,
             target: self,
             action: #selector(self.copyAllTapped)
         )
+
+        self.localizationObserver = NotificationCenter.default.addObserver(
+            forName: AyuLocalization.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.reloadLocalization()
+            }
+        }
 
         self.applyThemePalette(self.palette)
     }
@@ -58,11 +76,27 @@ public final class AyuMessageDetailsViewController: UITableViewController, AyuTh
         }
     }
 
+    public func reloadLocalization() {
+        self.title = AyuLocalization.string(.messageDetailsTitle)
+        self.navigationItem.rightBarButtonItem?.title = Self.copyAllButtonTitle
+        self.sections = AyuMessageDetailsBuilder.buildSections(from: self.payload)
+        if self.isViewLoaded {
+            self.tableView.reloadData()
+        }
+    }
+
+    private static var copyAllButtonTitle: String {
+        return AyuUIL10n.text(en: "Copy All", zhHans: "全部复制", ru: "Копировать всё")
+    }
+
     @objc private func copyAllTapped() {
         let allText = AyuMessageDetailsBuilder.buildCopyAllText(from: self.payload)
         AyuToastHelper.copyToClipboard(
             allText,
-            feedbackMessage: "Copied All Details",
+            feedbackMessage: AyuLocalization.format(
+                .copiedValue,
+                AyuLocalization.string(.messageDetailsTitle)
+            ),
             in: self,
             palette: self.palette
         )
@@ -90,7 +124,11 @@ public final class AyuMessageDetailsViewController: UITableViewController, AyuTh
 
     public override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         if section == self.sections.count {
-            return "Tap any detail row above to copy its value, or tap Copy All."
+            return AyuUIL10n.text(
+                en: "Tap any detail row above to copy its value, or tap Copy All.",
+                zhHans: "点击上方任意详情行即可复制对应值，或点击“全部复制”。",
+                ru: "Нажмите на любую строку выше, чтобы скопировать значение, или выберите «Копировать всё»."
+            )
         }
         return nil
     }
@@ -105,7 +143,11 @@ public final class AyuMessageDetailsViewController: UITableViewController, AyuTh
                 for: indexPath
             )
             var content = cell.defaultContentConfiguration()
-            content.text = "Copy All Details"
+            content.text = AyuUIL10n.text(
+                en: "Copy All Details",
+                zhHans: "复制全部详情",
+                ru: "Копировать все детали"
+            )
             content.textProperties.color = self.palette.accentColor
             content.textProperties.alignment = .center
             content.textProperties.font = UIFont.systemFont(ofSize: 16.0, weight: .semibold)
@@ -140,7 +182,7 @@ public final class AyuMessageDetailsViewController: UITableViewController, AyuTh
         let row = self.sections[indexPath.section].rows[indexPath.row]
         AyuToastHelper.copyToClipboard(
             row.copyValue,
-            feedbackMessage: "Copied \(row.title)",
+            feedbackMessage: AyuLocalization.format(.copiedValue, row.title),
             in: self,
             palette: self.palette
         )

@@ -1,3 +1,4 @@
+import AyuSettings
 import Foundation
 
 /// Pure data payload describing a message for the tap-to-copy Message Details inspector.
@@ -112,20 +113,20 @@ public enum AyuMessageDetailsBuilder {
     public static func datacenterName(for dcId: Int) -> String {
         switch dcId {
         case 1:
-            return "DC1 — Miami"
+            return AyuUIL10n.text(en: "DC1 — Miami", zhHans: "DC1 — 迈阿密", ru: "DC1 — Майами")
         case 2:
-            return "DC2 — Amsterdam"
+            return AyuUIL10n.text(en: "DC2 — Amsterdam", zhHans: "DC2 — 阿姆斯特丹", ru: "DC2 — Амстердам")
         case 3:
-            return "DC3 — Miami"
+            return AyuUIL10n.text(en: "DC3 — Miami", zhHans: "DC3 — 迈阿密", ru: "DC3 — Майами")
         case 4:
-            return "DC4 — Amsterdam"
+            return AyuUIL10n.text(en: "DC4 — Amsterdam", zhHans: "DC4 — 阿姆斯特丹", ru: "DC4 — Амстердам")
         case 5:
-            return "DC5 — Singapore"
+            return AyuUIL10n.text(en: "DC5 — Singapore", zhHans: "DC5 — 新加坡", ru: "DC5 — Сингапур")
         default:
             if dcId > 0 {
                 return "DC\(dcId)"
             }
-            return "Unknown"
+            return AyuUIL10n.text(en: "Unknown", zhHans: "未知", ru: "Неизвестно")
         }
     }
 
@@ -190,13 +191,13 @@ public enum AyuMessageDetailsBuilder {
         var messageRows: [AyuMessageDetailRow] = [
             AyuMessageDetailRow(
                 id: "message_id",
-                title: "Message ID",
+                title: AyuUIL10n.text(en: "Message ID", zhHans: "消息 ID", ru: "ID сообщения"),
                 value: String(payload.messageId),
                 isMonospaced: true
             ),
             AyuMessageDetailRow(
                 id: "dialog_id",
-                title: "Dialog ID",
+                title: AyuUIL10n.text(en: "Dialog ID", zhHans: "对话 ID", ru: "ID диалога"),
                 value: String(payload.dialogId),
                 isMonospaced: true
             ),
@@ -205,8 +206,8 @@ public enum AyuMessageDetailsBuilder {
             messageRows.append(
                 AyuMessageDetailRow(
                     id: "scheduled",
-                    title: "Scheduled",
-                    value: "Yes"
+                    title: AyuUIL10n.text(en: "Scheduled", zhHans: "定时消息", ru: "Отложенное"),
+                    value: AyuLocalization.string(.sideloadYes)
                 )
             )
         }
@@ -214,8 +215,8 @@ public enum AyuMessageDetailsBuilder {
             messageRows.append(
                 AyuMessageDetailRow(
                     id: "deleted_snapshot",
-                    title: "Anti-Delete",
-                    value: "Deleted Snapshot"
+                    title: AyuUIL10n.text(en: "Anti-Delete", zhHans: "防撤回", ru: "Анти-удаление"),
+                    value: AyuUIL10n.text(en: "Deleted Snapshot", zhHans: "已撤回快照", ru: "Снимок удалённого")
                 )
             )
         }
@@ -223,13 +224,19 @@ public enum AyuMessageDetailsBuilder {
             messageRows.append(
                 AyuMessageDetailRow(
                     id: "edit_revisions",
-                    title: "Saved Edit Revisions",
+                    title: AyuUIL10n.text(en: "Saved Edit Revisions", zhHans: "已保存编辑版本数", ru: "Сохранённых правок"),
                     value: String(payload.editRevisionCount),
                     isMonospaced: true
                 )
             )
         }
-        sections.append(AyuMessageDetailSection(id: "message", title: "Message", rows: messageRows))
+        sections.append(
+            AyuMessageDetailSection(
+                id: "message",
+                title: AyuUIL10n.text(en: "Message", zhHans: "消息", ru: "Сообщение"),
+                rows: messageRows
+            )
+        )
 
         // 2. Peer & Author
         var peerRows: [AyuMessageDetailRow] = []
@@ -238,7 +245,7 @@ public enum AyuMessageDetailsBuilder {
             peerRows.append(
                 AyuMessageDetailRow(
                     id: "peer_title",
-                    title: "Chat / Peer",
+                    title: AyuUIL10n.text(en: "Chat / Peer", zhHans: "会话 / 对象", ru: "Чат / Собеседник"),
                     value: trimmedPeerTitle
                 )
             )
@@ -246,7 +253,7 @@ public enum AyuMessageDetailsBuilder {
         peerRows.append(
             AyuMessageDetailRow(
                 id: "peer_bare_id",
-                title: "Telegram API ID",
+                title: AyuUIL10n.text(en: "Telegram API ID", zhHans: "Telegram API ID", ru: "Telegram API ID"),
                 value: String(payload.peerBareId),
                 isMonospaced: true
             )
@@ -254,17 +261,18 @@ public enum AyuMessageDetailsBuilder {
         peerRows.append(
             AyuMessageDetailRow(
                 id: "peer_bot_api_id",
-                title: "Bot API ID",
+                title: AyuUIL10n.text(en: "Bot API ID", zhHans: "Bot API ID", ru: "Bot API ID"),
                 value: String(payload.peerBotApiId),
                 isMonospaced: true
             )
         )
+        let botLabel = AyuUIL10n.text(en: "Bot", zhHans: "机器人", ru: "Бот")
         if let fromName = payload.fromName?.trimmingCharacters(in: .whitespacesAndNewlines), !fromName.isEmpty {
-            let displayAuthor = payload.isBotAuthor ? "\(fromName) [Bot]" : fromName
+            let displayAuthor = payload.isBotAuthor ? "\(fromName) [\(botLabel)]" : fromName
             peerRows.append(
                 AyuMessageDetailRow(
                     id: "from_name",
-                    title: "Author",
+                    title: AyuUIL10n.text(en: "Author", zhHans: "发送者", ru: "Автор"),
                     value: displayAuthor,
                     copyValue: fromName
                 )
@@ -273,8 +281,8 @@ public enum AyuMessageDetailsBuilder {
             peerRows.append(
                 AyuMessageDetailRow(
                     id: "author_bot",
-                    title: "Author Type",
-                    value: "Bot"
+                    title: AyuUIL10n.text(en: "Author Type", zhHans: "发送者类型", ru: "Тип автора"),
+                    value: botLabel
                 )
             )
         }
@@ -282,25 +290,31 @@ public enum AyuMessageDetailsBuilder {
             peerRows.append(
                 AyuMessageDetailRow(
                     id: "from_id",
-                    title: "Author ID",
+                    title: AyuUIL10n.text(en: "Author ID", zhHans: "发送者 ID", ru: "ID автора"),
                     value: String(fromId),
                     isMonospaced: true
                 )
             )
         }
-        sections.append(AyuMessageDetailSection(id: "peer_author", title: "Peer & Author", rows: peerRows))
+        sections.append(
+            AyuMessageDetailSection(
+                id: "peer_author",
+                title: AyuUIL10n.text(en: "Peer & Author", zhHans: "会话与作者", ru: "Чат и автор"),
+                rows: peerRows
+            )
+        )
 
         // 3. Timestamps
         var timeRows: [AyuMessageDetailRow] = [
             AyuMessageDetailRow(
                 id: "date",
-                title: "Date",
+                title: AyuUIL10n.text(en: "Date", zhHans: "时间", ru: "Дата"),
                 value: Self.formatTimestamp(payload.date, timeZone: timeZone),
                 isMonospaced: true
             ),
             AyuMessageDetailRow(
                 id: "unix_date",
-                title: "Unix Timestamp",
+                title: AyuUIL10n.text(en: "Unix Timestamp", zhHans: "Unix 时间戳", ru: "Unix-метка"),
                 value: String(payload.date),
                 isMonospaced: true
             ),
@@ -309,13 +323,19 @@ public enum AyuMessageDetailsBuilder {
             timeRows.append(
                 AyuMessageDetailRow(
                     id: "edit_date",
-                    title: "Edited Date",
+                    title: AyuUIL10n.text(en: "Edited Date", zhHans: "编辑时间", ru: "Дата изменения"),
                     value: Self.formatTimestamp(editDate, timeZone: timeZone),
                     isMonospaced: true
                 )
             )
         }
-        sections.append(AyuMessageDetailSection(id: "timestamps", title: "Timestamps", rows: timeRows))
+        sections.append(
+            AyuMessageDetailSection(
+                id: "timestamps",
+                title: AyuUIL10n.text(en: "Timestamps", zhHans: "时间戳", ru: "Время"),
+                rows: timeRows
+            )
+        )
 
         // 4. Forwarding
         var forwardRows: [AyuMessageDetailRow] = []
@@ -324,7 +344,7 @@ public enum AyuMessageDetailsBuilder {
             forwardRows.append(
                 AyuMessageDetailRow(
                     id: "forward_author",
-                    title: "Original Author",
+                    title: AyuUIL10n.text(en: "Original Author", zhHans: "原作者", ru: "Исходный автор"),
                     value: fwdAuthor
                 )
             )
@@ -333,14 +353,20 @@ public enum AyuMessageDetailsBuilder {
             forwardRows.append(
                 AyuMessageDetailRow(
                     id: "forward_date",
-                    title: "Original Date",
+                    title: AyuUIL10n.text(en: "Original Date", zhHans: "原始时间", ru: "Исходная дата"),
                     value: Self.formatTimestamp(fwdDate, timeZone: timeZone),
                     isMonospaced: true
                 )
             )
         }
         if !forwardRows.isEmpty {
-            sections.append(AyuMessageDetailSection(id: "forwarding", title: "Forwarding", rows: forwardRows))
+            sections.append(
+                AyuMessageDetailSection(
+                    id: "forwarding",
+                    title: AyuUIL10n.text(en: "Forwarding", zhHans: "转发信息", ru: "Пересылка"),
+                    rows: forwardRows
+                )
+            )
         }
 
         // 5. Media
@@ -350,7 +376,7 @@ public enum AyuMessageDetailsBuilder {
             mediaRows.append(
                 AyuMessageDetailRow(
                     id: "media_file_name",
-                    title: "File Name",
+                    title: AyuUIL10n.text(en: "File Name", zhHans: "文件名", ru: "Имя файла"),
                     value: fileName
                 )
             )
@@ -360,7 +386,7 @@ public enum AyuMessageDetailsBuilder {
             mediaRows.append(
                 AyuMessageDetailRow(
                     id: "media_mime_type",
-                    title: "MIME Type",
+                    title: AyuUIL10n.text(en: "MIME Type", zhHans: "MIME 类型", ru: "MIME-тип"),
                     value: mimeType,
                     isMonospaced: true
                 )
@@ -370,7 +396,7 @@ public enum AyuMessageDetailsBuilder {
             mediaRows.append(
                 AyuMessageDetailRow(
                     id: "media_size",
-                    title: "File Size",
+                    title: AyuUIL10n.text(en: "File Size", zhHans: "文件大小", ru: "Размер файла"),
                     value: Self.formatFileSize(sizeBytes),
                     isMonospaced: true
                 )
@@ -381,7 +407,7 @@ public enum AyuMessageDetailsBuilder {
             mediaRows.append(
                 AyuMessageDetailRow(
                     id: "media_dimensions",
-                    title: "Dimensions",
+                    title: AyuUIL10n.text(en: "Dimensions", zhHans: "分辨率", ru: "Размеры"),
                     value: dimensions,
                     isMonospaced: true
                 )
@@ -391,27 +417,34 @@ public enum AyuMessageDetailsBuilder {
             mediaRows.append(
                 AyuMessageDetailRow(
                     id: "media_duration",
-                    title: "Duration",
+                    title: AyuUIL10n.text(en: "Duration", zhHans: "时长", ru: "Длительность"),
                     value: Self.formatDuration(duration),
                     isMonospaced: true
                 )
             )
         }
         if !mediaRows.isEmpty {
-            sections.append(AyuMessageDetailSection(id: "media", title: "Media", rows: mediaRows))
+            sections.append(
+                AyuMessageDetailSection(
+                    id: "media",
+                    title: AyuUIL10n.text(en: "Media", zhHans: "媒体", ru: "Медиа"),
+                    rows: mediaRows
+                )
+            )
         }
 
         // 6. Datacenter
         if let dcId = payload.datacenterId {
             let dcName = Self.datacenterName(for: dcId)
+            let dcTitle = AyuUIL10n.text(en: "Datacenter", zhHans: "数据中心", ru: "Дата-центр")
             sections.append(
                 AyuMessageDetailSection(
                     id: "datacenter",
-                    title: "Datacenter",
+                    title: dcTitle,
                     rows: [
                         AyuMessageDetailRow(
                             id: "datacenter_id",
-                            title: "Datacenter",
+                            title: dcTitle,
                             value: dcName
                         ),
                     ]

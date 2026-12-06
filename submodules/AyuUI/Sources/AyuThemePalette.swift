@@ -61,10 +61,15 @@ public struct AyuThemePalette: Equatable, Sendable {
 
 #if canImport(UIKit)
 /// Protocol implemented by standalone `AyuUI` view controllers that dynamically adapt
-/// to host Telegram theme palette updates.
+/// to host Telegram theme palette and localization updates.
 @MainActor
 public protocol AyuThemeableViewController: AnyObject {
     func applyThemePalette(_ palette: AyuThemePalette)
+    func reloadLocalization()
+}
+
+public extension AyuThemeableViewController {
+    func reloadLocalization() {}
 }
 
 public extension AyuThemePalette {

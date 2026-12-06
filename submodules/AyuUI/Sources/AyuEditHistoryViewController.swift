@@ -1,5 +1,6 @@
 #if canImport(UIKit)
 import AyuCore
+import AyuSettings
 import Foundation
 import UIKit
 
@@ -17,6 +18,7 @@ public final class AyuEditHistoryViewController: UITableViewController, AyuTheme
     private var palette: AyuThemePalette
     private var rows: [AyuEditRevisionRowPresentation] = []
     private nonisolated(unsafe) var historyObserver: NSObjectProtocol?
+    private nonisolated(unsafe) var localizationObserver: NSObjectProtocol?
 
     public init(
         userId: Int64,
@@ -33,7 +35,7 @@ public final class AyuEditHistoryViewController: UITableViewController, AyuTheme
         self.currentEditDate = currentEditDate
         self.palette = palette
         super.init(style: .insetGrouped)
-        self.title = "Edit History"
+        self.title = AyuLocalization.string(.editHistoryTitle)
     }
 
     @available(*, unavailable)
@@ -43,6 +45,9 @@ public final class AyuEditHistoryViewController: UITableViewController, AyuTheme
 
     deinit {
         if let observer = self.historyObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        if let observer = self.localizationObserver {
             NotificationCenter.default.removeObserver(observer)
         }
     }
@@ -57,7 +62,7 @@ public final class AyuEditHistoryViewController: UITableViewController, AyuTheme
         self.tableView.cellLayoutMarginsFollowReadableWidth = true
 
         self.navigationItem.rightBarButtonItem = UIBarButtonItem(
-            title: "Copy All",
+            title: Self.copyAllButtonTitle,
             style: .plain,
             target: self,
             action: #selector(self.copyAllTapped)
@@ -70,6 +75,16 @@ public final class AyuEditHistoryViewController: UITableViewController, AyuTheme
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.reloadRevisions()
+            }
+        }
+
+        self.localizationObserver = NotificationCenter.default.addObserver(
+            forName: AyuLocalization.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.reloadLocalization()
             }
         }
 
@@ -87,6 +102,18 @@ public final class AyuEditHistoryViewController: UITableViewController, AyuTheme
         if self.isViewLoaded {
             self.tableView.reloadData()
         }
+    }
+
+    public func reloadLocalization() {
+        self.title = AyuLocalization.string(.editHistoryTitle)
+        self.navigationItem.rightBarButtonItem?.title = Self.copyAllButtonTitle
+        if self.isViewLoaded {
+            self.reloadRevisions()
+        }
+    }
+
+    private static var copyAllButtonTitle: String {
+        return AyuUIL10n.text(en: "Copy All", zhHans: "全部复制", ru: "Копировать всё")
     }
 
     private func reloadRevisions() {
@@ -108,7 +135,7 @@ public final class AyuEditHistoryViewController: UITableViewController, AyuTheme
     private func updateEmptyState() {
         if self.rows.isEmpty {
             let label = UILabel()
-            label.text = "No edit revisions saved for this message."
+            label.text = AyuLocalization.string(.editHistoryEmpty)
             label.textAlignment = .center
             label.numberOfLines = 0
             label.font = UIFont.preferredFont(forTextStyle: .subheadline)
@@ -126,7 +153,10 @@ public final class AyuEditHistoryViewController: UITableViewController, AyuTheme
         let text = AyuEditHistoryBuilder.buildCopyAllText(messageId: self.messageId, rows: self.rows)
         AyuToastHelper.copyToClipboard(
             text,
-            feedbackMessage: "Copied Edit History",
+            feedbackMessage: AyuLocalization.format(
+                .copiedValue,
+                AyuLocalization.string(.editHistoryTitle)
+            ),
             in: self,
             palette: self.palette
         )
@@ -146,14 +176,24 @@ public final class AyuEditHistoryViewController: UITableViewController, AyuTheme
         guard section == 0 else {
             return nil
         }
-        return "Message #\(self.messageId) (\(self.rows.count) \(self.rows.count == 1 ? "version" : "versions"))"
+        return AyuUIL10n.format(
+            en: self.rows.count == 1 ? "Message #%lld (%d version)" : "Message #%lld (%d versions)",
+            zhHans: "消息 #%lld（共 %d 个版本）",
+            ru: "Сообщение #%lld (версий: %d)",
+            self.messageId,
+            self.rows.count
+        )
     }
 
     public override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         guard section == 0 else {
             return nil
         }
-        return "Chronological order (oldest first). Tap any revision to copy its text."
+        return AyuUIL10n.text(
+            en: "Chronological order (oldest first). Tap any revision to copy its text.",
+            zhHans: "按时间先后排序（最早在前）。点击任意版本即可复制文本。",
+            ru: "В хронологическом порядке (сначала старые). Нажмите на версию, чтобы скопировать текст."
+        )
     }
 
     public override func tableView(
@@ -166,7 +206,7 @@ public final class AyuEditHistoryViewController: UITableViewController, AyuTheme
                 for: indexPath
             )
             var content = cell.defaultContentConfiguration()
-            content.text = "Copy All Revisions"
+            content.text = AyuLocalization.string(.editHistoryCopyAll)
             content.textProperties.color = self.palette.accentColor
             content.textProperties.alignment = .center
             content.textProperties.font = UIFont.systemFont(ofSize: 16.0, weight: .semibold)
@@ -196,7 +236,7 @@ public final class AyuEditHistoryViewController: UITableViewController, AyuTheme
         let row = self.rows[indexPath.row]
         AyuToastHelper.copyToClipboard(
             row.bodyText,
-            feedbackMessage: "Copied \(row.title)",
+            feedbackMessage: AyuLocalization.format(.copiedValue, row.title),
             in: self,
             palette: self.palette
         )

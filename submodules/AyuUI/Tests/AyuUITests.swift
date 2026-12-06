@@ -5,6 +5,16 @@ import Foundation
 import XCTest
 
 final class AyuUITests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        AyuLocalization.shared.setLanguage(.en)
+    }
+
+    override func tearDown() {
+        AyuLocalization.shared.setLanguage(.en)
+        super.tearDown()
+    }
+
     // MARK: - AyuThemePalette
 
     func testThemePaletteDefaultsAndPresets() {
@@ -669,5 +679,234 @@ final class AyuUITests: XCTestCase {
         XCTAssertFalse(unsafeResult.didStripTracking)
         XCTAssertFalse(unsafeResult.didRewritePreview)
         XCTAssertTrue(unsafeResult.summaryLines.first?.contains("Blocked") == true)
+    }
+
+    // MARK: - M3: Settings Entry Summary & Status Badges Across en / zh-hans / ru
+
+    func testSettingsEntrySummaryGhostAndStreamerBadgesTrilingual() {
+        let baseConfig = AyuConfiguration()
+
+        var ghostOnlyConfig = AyuConfiguration()
+        ghostOnlyConfig.ghostModeSettings[AyuGhostPolicy.globalAccountKey] = AyuGhostPolicy.toggledGhostModeSettings(
+            AyuGhostModeAccountSettings(),
+            enable: true
+        )
+
+        var streamerOnlyConfig = AyuConfiguration()
+        streamerOnlyConfig.streamerMode = true
+
+        var bothConfig = ghostOnlyConfig
+        bothConfig.streamerMode = true
+
+        // English
+        AyuLocalization.shared.setLanguage(.en)
+        let enNone = AyuSettingsEntryPoint.makeSummary(configuration: baseConfig, accountUserId: "500")
+        XCTAssertEqual(enNone.title, "AyuGram Preferences")
+        XCTAssertFalse(enNone.ghostModeActive)
+        XCTAssertFalse(enNone.streamerModeActive)
+        XCTAssertNil(enNone.statusBadgeText)
+
+        let enGhost = AyuSettingsEntryPoint.makeSummary(configuration: ghostOnlyConfig, accountUserId: "500")
+        XCTAssertTrue(enGhost.ghostModeActive)
+        XCTAssertFalse(enGhost.streamerModeActive)
+        XCTAssertEqual(enGhost.statusBadgeText, "GHOST")
+
+        let enStream = AyuSettingsEntryPoint.makeSummary(configuration: streamerOnlyConfig, accountUserId: "500")
+        XCTAssertFalse(enStream.ghostModeActive)
+        XCTAssertTrue(enStream.streamerModeActive)
+        XCTAssertEqual(enStream.statusBadgeText, "STREAM")
+
+        let enBoth = AyuSettingsEntryPoint.makeSummary(configuration: bothConfig, accountUserId: "500")
+        XCTAssertTrue(enBoth.ghostModeActive)
+        XCTAssertTrue(enBoth.streamerModeActive)
+        XCTAssertEqual(enBoth.statusBadgeText, "GHOST · STREAM")
+
+        // Simplified Chinese
+        AyuLocalization.shared.setLanguage(.zhHans)
+        let zhNone = AyuSettingsEntryPoint.makeSummary(configuration: baseConfig, accountUserId: "500")
+        XCTAssertEqual(zhNone.title, "AyuGram 设置")
+        XCTAssertNil(zhNone.statusBadgeText)
+        XCTAssertEqual(
+            AyuSettingsEntryPoint.makeSummary(configuration: ghostOnlyConfig, accountUserId: "500").statusBadgeText,
+            "幽灵"
+        )
+        XCTAssertEqual(
+            AyuSettingsEntryPoint.makeSummary(configuration: streamerOnlyConfig, accountUserId: "500").statusBadgeText,
+            "直播"
+        )
+        XCTAssertEqual(
+            AyuSettingsEntryPoint.makeSummary(configuration: bothConfig, accountUserId: "500").statusBadgeText,
+            "幽灵 · 直播"
+        )
+
+        // Russian
+        AyuLocalization.shared.setLanguage(.ru)
+        let ruNone = AyuSettingsEntryPoint.makeSummary(configuration: baseConfig, accountUserId: "500")
+        XCTAssertEqual(ruNone.title, "Настройки AyuGram")
+        XCTAssertNil(ruNone.statusBadgeText)
+        XCTAssertEqual(
+            AyuSettingsEntryPoint.makeSummary(configuration: ghostOnlyConfig, accountUserId: "500").statusBadgeText,
+            "ПРИЗРАК"
+        )
+        XCTAssertEqual(
+            AyuSettingsEntryPoint.makeSummary(configuration: streamerOnlyConfig, accountUserId: "500").statusBadgeText,
+            "СТРИМ"
+        )
+        XCTAssertEqual(
+            AyuSettingsEntryPoint.makeSummary(configuration: bothConfig, accountUserId: "500").statusBadgeText,
+            "ПРИЗРАК · СТРИМ"
+        )
+    }
+
+    // MARK: - M3: Trilingual ViewModel Localization
+
+    func testGhostSummaryAndPreferencesLabelsTrilingual() {
+        var config = AyuConfiguration()
+        config.useGlobalGhostMode = true
+        config.ghostModeSettings[AyuGhostPolicy.globalAccountKey] = AyuGhostPolicy.toggledGhostModeSettings(
+            AyuGhostModeAccountSettings(),
+            enable: true
+        )
+
+        // zh-hans
+        AyuLocalization.shared.setLanguage(.zhHans)
+        let zhGhost = AyuGhostSummaryPresentation.make(configuration: config, accountUserId: "1001")
+        XCTAssertEqual(zhGhost.statusSubtitle, "已启用 — 全部 5 项保护已开启")
+        XCTAssertEqual(zhGhost.flags.first?.title, "不发送已读回执")
+        XCTAssertEqual(AyuPreferencesLabels.sendWithoutSoundTitle(.never), "从不")
+        XCTAssertEqual(AyuPreferencesLabels.sendWithoutSoundTitle(.inGhostMode), "仅幽灵模式")
+        XCTAssertEqual(AyuPreferencesLabels.sendWithoutSoundTitle(.always), "始终")
+        XCTAssertEqual(AyuPreferencesLabels.peerIdDisplayTitle(0), "隐藏")
+        XCTAssertEqual(AyuPreferencesLabels.contextMenuVisibilityTitle(1), "显示")
+        XCTAssertEqual(AyuPreferencesLabels.contextMenuVisibilityTitle(2), "扩展菜单")
+
+        // ru
+        AyuLocalization.shared.setLanguage(.ru)
+        let ruGhost = AyuGhostSummaryPresentation.make(configuration: config, accountUserId: "1001")
+        XCTAssertEqual(ruGhost.statusSubtitle, "Активен — включены все 5 опций защиты")
+        XCTAssertEqual(ruGhost.flags.first?.title, "Не читать сообщения")
+        XCTAssertEqual(AyuPreferencesLabels.sendWithoutSoundTitle(.never), "Никогда")
+        XCTAssertEqual(AyuPreferencesLabels.sendWithoutSoundTitle(.inGhostMode), "В режиме призрака")
+        XCTAssertEqual(AyuPreferencesLabels.sendWithoutSoundTitle(.always), "Всегда")
+        XCTAssertEqual(AyuPreferencesLabels.peerIdDisplayTitle(0), "Скрыт")
+        XCTAssertEqual(AyuPreferencesLabels.contextMenuVisibilityTitle(1), "Видимо")
+        XCTAssertEqual(AyuPreferencesLabels.contextMenuVisibilityTitle(2), "Расширенное")
+
+        // Back to en
+        AyuLocalization.shared.setLanguage(.en)
+        let enGhost = AyuGhostSummaryPresentation.make(configuration: config, accountUserId: "1001")
+        XCTAssertEqual(enGhost.statusSubtitle, "Active — all 5 protections enabled")
+        XCTAssertEqual(enGhost.flags.first?.title, "Don't Read Messages")
+    }
+
+    func testTranslatorAndFilterPresentationsTrilingual() {
+        var config = AyuConfiguration()
+        config.translationProvider = "llm"
+        config.deepLMode = "deeplx"
+        config.deepLFormality = "more"
+        config.llmApiFormat = "custom"
+        config.filtersEnabled = true
+        config.shadowBanIds = [111, -222]
+
+        let filter = AyuRegexFilter(
+            id: Data(repeating: 0xAA, count: 16),
+            text: "spam",
+            enabled: true,
+            reversed: false,
+            caseInsensitive: true,
+            dialogId: nil
+        )
+
+        // zh-hans
+        AyuLocalization.shared.setLanguage(.zhHans)
+        let zhTranslator = AyuTranslatorSettingsPresentation.make(
+            configuration: config,
+            deepLApiKey: nil,
+            llmApiKeysRaw: "sk-key-one-1111\nsk-key-two-2222"
+        )
+        XCTAssertEqual(zhTranslator.providerTitle, "LLM（大语言模型）")
+        XCTAssertEqual(zhTranslator.deepLModeTitle, "DeepLX 自定义")
+        XCTAssertEqual(zhTranslator.deepLFormalityTitle, "更正式")
+        XCTAssertEqual(zhTranslator.llmApiFormatTitle, "自定义端点")
+        XCTAssertEqual(zhTranslator.deepLApiKeyStatus, "未设置")
+        XCTAssertEqual(zhTranslator.llmApiKeysStatus, "已配置（2 个密钥）")
+        XCTAssertFalse(zhTranslator.llmApiKeysStatus.contains("sk-key"))
+
+        let zhFilterSummary = AyuFilterPresentationBuilder.buildSummary(filters: [filter], configuration: config)
+        XCTAssertEqual(zhFilterSummary.activeFiltersBadge, "1 条已启用")
+        XCTAssertEqual(zhFilterSummary.shadowBanBadge, "2 个对象")
+        let zhRow = AyuFilterPresentationBuilder.buildRow(for: filter)
+        XCTAssertEqual(zhRow.scopeLabel, "全局生效")
+        let zhMatch = AyuFilterPresentationBuilder.testPattern("spam", against: "SPAM now")
+        XCTAssertEqual(zhMatch.statusText, "已匹配 — 该消息将被隐藏")
+        let zhShadow = AyuFilterPresentationBuilder.buildShadowBanRows(ids: [111, -222])
+        XCTAssertEqual(zhShadow[0].kindLabel, "用户")
+        XCTAssertEqual(zhShadow[1].kindLabel, "频道")
+
+        // ru
+        AyuLocalization.shared.setLanguage(.ru)
+        let ruTranslator = AyuTranslatorSettingsPresentation.make(
+            configuration: config,
+            deepLApiKey: nil,
+            llmApiKeysRaw: "sk-key-one-1111\nsk-key-two-2222"
+        )
+        XCTAssertEqual(ruTranslator.providerTitle, "LLM (ИИ)")
+        XCTAssertEqual(ruTranslator.deepLModeTitle, "DeepLX (свой)")
+        XCTAssertEqual(ruTranslator.deepLFormalityTitle, "Более формальный")
+        XCTAssertEqual(ruTranslator.llmApiFormatTitle, "Своя конечная точка")
+        XCTAssertEqual(ruTranslator.deepLApiKeyStatus, "Не задано")
+        XCTAssertEqual(ruTranslator.llmApiKeysStatus, "Настроено (2 ключей)")
+        XCTAssertFalse(ruTranslator.llmApiKeysStatus.contains("sk-key"))
+
+        let ruFilterSummary = AyuFilterPresentationBuilder.buildSummary(filters: [filter], configuration: config)
+        XCTAssertEqual(ruFilterSummary.activeFiltersBadge, "1 активн.")
+        XCTAssertEqual(ruFilterSummary.shadowBanBadge, "2 объектов")
+        let ruRow = AyuFilterPresentationBuilder.buildRow(for: filter)
+        XCTAssertEqual(ruRow.scopeLabel, "Глобально")
+        let ruMatch = AyuFilterPresentationBuilder.testPattern("spam", against: "SPAM now")
+        XCTAssertEqual(ruMatch.statusText, "Совпало — сообщение будет скрыто")
+        let ruShadow = AyuFilterPresentationBuilder.buildShadowBanRows(ids: [111, -222])
+        XCTAssertEqual(ruShadow[0].kindLabel, "Пользователь")
+        XCTAssertEqual(ruShadow[1].kindLabel, "Канал")
+    }
+
+    func testMarksStorageUrlHygieneAndDetailsTrilingual() {
+        let config = AyuConfiguration()
+        let stats = AyuHistoryStats(deletedCount: 3, editedCount: 2, databaseSizeBytes: 1024)
+        let payload = AyuMessageDetailsPayload(
+            messageId: 7,
+            dialogId: 8,
+            peerTitle: "Test",
+            peerBareId: 8,
+            peerBotApiId: 8,
+            date: 1_700_000_000,
+            isScheduled: true,
+            datacenterId: 5
+        )
+        let utc = TimeZone(secondsFromGMT: 0)!
+
+        AyuLocalization.shared.setLanguage(.zhHans)
+        let zhMarks = AyuMarksPreviewPresentation.make(configuration: config)
+        XCTAssertEqual(zhMarks.deletedSampleText, "此消息已被发送者撤回。")
+        let zhStats = AyuStorageStatsPresentation.make(stats: stats, mediaArchiveSizeBytes: 2048)
+        XCTAssertEqual(zhStats.summaryText, "3 条已删除 • 2 条已编辑")
+        XCTAssertTrue(zhStats.detailText.contains("数据库"))
+        let zhUrl = AyuUrlHygienePresentationBuilder.buildSummary(configuration: config)
+        XCTAssertTrue(zhUrl.activeRulesBadge.contains("已启用"))
+        let zhDetails = AyuMessageDetailsBuilder.buildSections(from: payload, timeZone: utc)
+        XCTAssertEqual(zhDetails.first?.title, "消息")
+        XCTAssertEqual(zhDetails.last?.rows.first?.value, "DC5 — 新加坡")
+
+        AyuLocalization.shared.setLanguage(.ru)
+        let ruMarks = AyuMarksPreviewPresentation.make(configuration: config)
+        XCTAssertEqual(ruMarks.deletedSampleText, "Это сообщение было удалено отправителем.")
+        let ruStats = AyuStorageStatsPresentation.make(stats: stats, mediaArchiveSizeBytes: 2048)
+        XCTAssertEqual(ruStats.summaryText, "3 удалённых • 2 изменённых")
+        XCTAssertTrue(ruStats.detailText.contains("БД"))
+        let ruUrl = AyuUrlHygienePresentationBuilder.buildSummary(configuration: config)
+        XCTAssertTrue(ruUrl.activeRulesBadge.contains("Активно"))
+        let ruDetails = AyuMessageDetailsBuilder.buildSections(from: payload, timeZone: utc)
+        XCTAssertEqual(ruDetails.first?.title, "Сообщение")
+        XCTAssertEqual(ruDetails.last?.rows.first?.value, "DC5 — Сингапур")
     }
 }

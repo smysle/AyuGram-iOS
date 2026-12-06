@@ -36,6 +36,7 @@ public final class AyuFiltersViewController: UITableViewController, AyuThemeable
 
     private nonisolated(unsafe) var filterObserver: NSObjectProtocol?
     private nonisolated(unsafe) var settingsObserver: NSObjectProtocol?
+    private nonisolated(unsafe) var localizationObserver: NSObjectProtocol?
 
     public init(
         dialogId: Int64? = nil,
@@ -46,13 +47,7 @@ public final class AyuFiltersViewController: UITableViewController, AyuThemeable
         self.peerTitle = peerTitle
         self.palette = palette
         super.init(style: .insetGrouped)
-
-        if let dialogId = dialogId {
-            let trimmed = peerTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            self.title = trimmed.isEmpty ? "Chat Filters (\(dialogId))" : "\(trimmed) Filters"
-        } else {
-            self.title = "Regex Filters"
-        }
+        self.updateLocalizedTitle()
     }
 
     @available(*, unavailable)
@@ -65,6 +60,9 @@ public final class AyuFiltersViewController: UITableViewController, AyuThemeable
             NotificationCenter.default.removeObserver(observer)
         }
         if let observer = self.settingsObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        if let observer = self.localizationObserver {
             NotificationCenter.default.removeObserver(observer)
         }
     }
@@ -106,6 +104,16 @@ public final class AyuFiltersViewController: UITableViewController, AyuThemeable
             }
         }
 
+        self.localizationObserver = NotificationCenter.default.addObserver(
+            forName: AyuLocalization.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.reloadLocalization()
+            }
+        }
+
         self.applyThemePalette(self.palette)
         self.reloadFilters()
     }
@@ -137,6 +145,29 @@ public final class AyuFiltersViewController: UITableViewController, AyuThemeable
         }
     }
 
+    public func reloadLocalization() {
+        self.updateLocalizedTitle()
+        self.reloadFilters()
+    }
+
+    private func updateLocalizedTitle() {
+        if let dialogId = self.dialogId {
+            let trimmed = self.peerTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if trimmed.isEmpty {
+                self.title = "\(AyuLocalization.string(.filtersChatSection)) (\(dialogId))"
+            } else {
+                self.title = AyuUIL10n.format(
+                    en: "%@ Filters",
+                    zhHans: "%@ 过滤规则",
+                    ru: "Фильтры: %@",
+                    trimmed
+                )
+            }
+        } else {
+            self.title = AyuLocalization.string(.filtersTitle)
+        }
+    }
+
     // MARK: - Data Loading
 
     private func reloadFilters() {
@@ -149,7 +180,9 @@ public final class AyuFiltersViewController: UITableViewController, AyuThemeable
             let chatFilters = all.filter { $0.dialogId == dialogId }
             self.excludedGlobalFilterIds = AyuFilterManager.shared.exclusions(forDialogId: dialogId)
             let trimmedTitle = self.peerTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let chatHeader = trimmedTitle.isEmpty ? "Chat Filters" : "Chat Filters — \(trimmedTitle)"
+            let chatHeader = trimmedTitle.isEmpty
+                ? AyuLocalization.string(.filtersChatSection)
+                : "\(AyuLocalization.string(.filtersChatSection)) — \(trimmedTitle)"
             builtSections.append(.chatFilters(dialogId: dialogId, title: chatHeader, filters: chatFilters))
             builtSections.append(.globalExclusions(dialogId: dialogId, filters: globalFilters))
             builtSections.append(.liveTester)
@@ -168,7 +201,12 @@ public final class AyuFiltersViewController: UITableViewController, AyuThemeable
                 builtSections.append(
                     .chatFilters(
                         dialogId: filterDialogId,
-                        title: "Chat \(filterDialogId) Filters",
+                        title: AyuUIL10n.format(
+                            en: "Chat %lld Filters",
+                            zhHans: "聊天 %lld 过滤规则",
+                            ru: "Фильтры чата %lld",
+                            filterDialogId
+                        ),
                         filters: items
                     )
                 )
@@ -204,10 +242,16 @@ public final class AyuFiltersViewController: UITableViewController, AyuThemeable
             do {
                 try AyuFilterManager.shared.upsertFilter(savedFilter)
                 self.reloadFilters()
-                let message = existingFilter == nil ? "Filter Added" : "Filter Updated"
+                let message = existingFilter == nil
+                    ? AyuLocalization.string(.quickAddFilterSaved)
+                    : AyuUIL10n.text(en: "Filter updated", zhHans: "过滤规则已更新", ru: "Фильтр обновлён")
                 AyuToastHelper.show(message: message, in: self, palette: self.palette)
             } catch {
-                AyuToastHelper.show(message: "Failed to Save Filter", in: self, palette: self.palette)
+                AyuToastHelper.show(
+                    message: AyuLocalization.string(.couldNotSaveSetting),
+                    in: self,
+                    palette: self.palette
+                )
             }
         }
         let nav = UINavigationController(rootViewController: editor)
@@ -227,7 +271,11 @@ public final class AyuFiltersViewController: UITableViewController, AyuThemeable
         do {
             try AyuFilterManager.shared.upsertFilter(updated)
         } catch {
-            AyuToastHelper.show(message: "Failed to Update Filter", in: self, palette: self.palette)
+            AyuToastHelper.show(
+                message: AyuLocalization.string(.couldNotSaveSetting),
+                in: self,
+                palette: self.palette
+            )
             self.reloadFilters()
         }
     }
@@ -240,29 +288,45 @@ public final class AyuFiltersViewController: UITableViewController, AyuThemeable
                 dialogId: dialogId
             )
         } catch {
-            AyuToastHelper.show(message: "Failed to Update Exclusion", in: self, palette: self.palette)
+            AyuToastHelper.show(
+                message: AyuLocalization.string(.couldNotSaveSetting),
+                in: self,
+                palette: self.palette
+            )
             self.reloadFilters()
         }
     }
 
     private func presentClearAllConfirmation() {
         let alert = UIAlertController(
-            title: "Clear All Regex Filters?",
-            message: "This permanently removes all global filters, per-chat filters, and per-chat exclusions.",
+            title: AyuLocalization.string(.filtersClearAll),
+            message: AyuUIL10n.text(
+                en: "This permanently removes all global filters, per-chat filters, and per-chat exclusions.",
+                zhHans: "此操作将永久删除所有全局规则、按聊天规则以及聊天排除项。",
+                ru: "Все глобальные фильтры, фильтры чатов и исключения будут безвозвратно удалены."
+            ),
             preferredStyle: .alert
         )
         alert.overrideUserInterfaceStyle = self.palette.overrideUserInterfaceStyle
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Clear All", style: .destructive) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.cancel), style: .cancel))
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.clear), style: .destructive) { [weak self] _ in
             guard let self = self else {
                 return
             }
             do {
                 try AyuFilterManager.shared.clearAllFilters()
                 self.reloadFilters()
-                AyuToastHelper.show(message: "All Filters Cleared", in: self, palette: self.palette)
+                AyuToastHelper.show(
+                    message: AyuLocalization.string(.filtersCleared),
+                    in: self,
+                    palette: self.palette
+                )
             } catch {
-                AyuToastHelper.show(message: "Failed to Clear Filters", in: self, palette: self.palette)
+                AyuToastHelper.show(
+                    message: AyuLocalization.string(.couldNotSaveSetting),
+                    in: self,
+                    palette: self.palette
+                )
             }
         })
         self.present(alert, animated: true)
@@ -292,15 +356,15 @@ public final class AyuFiltersViewController: UITableViewController, AyuThemeable
     public override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         switch self.sections[section] {
         case let .globalFilters(filters):
-            return "Global Filters (\(filters.count))"
+            return "\(AyuLocalization.string(.filtersGlobalSection)) (\(filters.count))"
         case let .chatFilters(_, title, filters):
             return "\(title) (\(filters.count))"
         case let .globalExclusions(_, filters):
-            return "Global Filters (\(filters.count))"
+            return "\(AyuLocalization.string(.filtersExclusionsSection)) (\(filters.count))"
         case .liveTester:
-            return "Live Regex Tester"
+            return AyuLocalization.string(.filtersLiveTesterSection)
         case .backupAndReset:
-            return "Backup & Reset"
+            return AyuLocalization.string(.sectionBackupAndRestore)
         }
     }
 
@@ -308,17 +372,41 @@ public final class AyuFiltersViewController: UITableViewController, AyuThemeable
         switch self.sections[section] {
         case .globalFilters:
             if !self.filtersEnabled {
-                return "Filters are currently disabled in AyuGram Preferences. Enable Filters to apply rules. Tap a filter to edit or swipe left to delete."
+                return AyuUIL10n.text(
+                    en: "Filters are currently disabled in AyuGram Preferences. Enable Filters to apply rules. Tap a filter to edit or swipe left to delete.",
+                    zhHans: "正则过滤当前已在 AyuGram 设置中关闭。请先启用过滤以使规则生效。点击规则可编辑，向左滑动可删除。",
+                    ru: "Фильтры сейчас отключены в настройках AyuGram. Включите их, чтобы правила работали. Нажмите для редактирования или смахните влево для удаления."
+                )
             }
-            return "Tap any filter to edit its pattern and flags, or swipe left to delete."
+            return AyuUIL10n.text(
+                en: "Tap any filter to edit its pattern and flags, or swipe left to delete.",
+                zhHans: "点击任意规则可编辑表达式与选项，向左滑动可删除。",
+                ru: "Нажмите на фильтр для редактирования шаблона и флагов, или смахните влево для удаления."
+            )
         case .chatFilters:
-            return "Applies only inside this chat. Tap to edit or swipe left to delete."
+            return AyuUIL10n.text(
+                en: "Applies only inside this chat. Tap to edit or swipe left to delete.",
+                zhHans: "仅在当前聊天生效。点击可编辑，向左滑动可删除。",
+                ru: "Применяется только в этом чате. Нажмите для редактирования или смахните влево для удаления."
+            )
         case .globalExclusions:
-            return "Turn off a global filter switch to exclude it in this chat without affecting other chats."
+            return AyuUIL10n.text(
+                en: "Turn off a global filter switch to exclude it in this chat without affecting other chats.",
+                zhHans: "关闭某条全局规则开关即可仅在当前聊天排除它，不影响其他聊天。",
+                ru: "Выключите глобальный фильтр, чтобы исключить его в этом чате, не затрагивая остальные."
+            )
         case .liveTester:
-            return "Test regular expressions against sample message text before saving."
+            return AyuUIL10n.text(
+                en: "Test regular expressions against sample message text before saving.",
+                zhHans: "在保存前使用示例消息文本实时测试正则表达式。",
+                ru: "Проверьте регулярные выражения на примере сообщения перед сохранением."
+            )
         case .backupAndReset:
-            return "Exports and imports v2 JSON filter backups compatible with AyuGram Desktop."
+            return AyuUIL10n.text(
+                en: "Exports and imports v2 JSON filter backups compatible with AyuGram Desktop.",
+                zhHans: "支持导出和导入与 AyuGram Desktop 兼容的 v2 JSON 过滤规则备份。",
+                ru: "Экспорт и импорт резервных копий фильтров v2 JSON, совместимых с AyuGram Desktop."
+            )
         }
     }
 
@@ -332,7 +420,11 @@ public final class AyuFiltersViewController: UITableViewController, AyuThemeable
                 return self.dequeueEmptyCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    text: "No global filters yet. Tap + to add one."
+                    text: AyuUIL10n.text(
+                        en: "No global filters yet. Tap + to add one.",
+                        zhHans: "暂无全局规则，点击右上角 + 添加。",
+                        ru: "Глобальных фильтров пока нет. Нажмите +, чтобы добавить."
+                    )
                 )
             }
             let filter = filters[indexPath.row]
@@ -353,7 +445,11 @@ public final class AyuFiltersViewController: UITableViewController, AyuThemeable
                 return self.dequeueEmptyCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    text: "No chat-specific filters yet. Tap + to add one."
+                    text: AyuUIL10n.text(
+                        en: "No chat-specific filters yet. Tap + to add one.",
+                        zhHans: "当前聊天暂无专属规则，点击右上角 + 添加。",
+                        ru: "Фильтров для этого чата пока нет. Нажмите +, чтобы добавить."
+                    )
                 )
             }
             let filter = filters[indexPath.row]
@@ -374,7 +470,11 @@ public final class AyuFiltersViewController: UITableViewController, AyuThemeable
                 return self.dequeueEmptyCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    text: "No global filters configured."
+                    text: AyuUIL10n.text(
+                        en: "No global filters configured.",
+                        zhHans: "尚未配置任何全局过滤规则。",
+                        ru: "Глобальные фильтры не настроены."
+                    )
                 )
             }
             let filter = filters[indexPath.row]
@@ -383,7 +483,9 @@ public final class AyuFiltersViewController: UITableViewController, AyuThemeable
                 excludedFilterIds: self.excludedGlobalFilterIds
             )
             let isApplied = !row.isExcludedForCurrentDialog
-            let statusPrefix = isApplied ? "Active in this chat" : "Excluded in this chat"
+            let statusPrefix = isApplied
+                ? AyuUIL10n.text(en: "Active in this chat", zhHans: "在此聊天生效", ru: "Активен в этом чате")
+                : AyuUIL10n.text(en: "Excluded in this chat", zhHans: "在此聊天已排除", ru: "Исключён в этом чате")
             return self.dequeueFilterToggleCell(
                 tableView: tableView,
                 indexPath: indexPath,
@@ -399,7 +501,7 @@ public final class AyuFiltersViewController: UITableViewController, AyuThemeable
             return self.dequeueActionCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Test a Regex Pattern",
+                title: AyuLocalization.string(.filtersLiveTesterSection),
                 isDestructive: false
             )
 
@@ -412,21 +514,21 @@ public final class AyuFiltersViewController: UITableViewController, AyuThemeable
                 return self.dequeueActionCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    title: "Export Filters Backup (v2 JSON)",
+                    title: AyuLocalization.string(.filtersExportV2),
                     isDestructive: false
                 )
             case .importBackup:
                 return self.dequeueActionCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    title: "Import Filters Backup (v2 JSON)",
+                    title: AyuLocalization.string(.filtersImportV2),
                     isDestructive: false
                 )
             case .clearAll:
                 return self.dequeueActionCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    title: "Clear All Filters",
+                    title: AyuLocalization.string(.filtersClearAll),
                     isDestructive: true
                 )
             }
@@ -469,7 +571,11 @@ public final class AyuFiltersViewController: UITableViewController, AyuThemeable
             try AyuFilterManager.shared.deleteFilter(id: filter.id)
             self.reloadFilters()
         } catch {
-            AyuToastHelper.show(message: "Failed to Delete Filter", in: self, palette: self.palette)
+            AyuToastHelper.show(
+                message: AyuLocalization.string(.couldNotSaveSetting),
+                in: self,
+                palette: self.palette
+            )
         }
     }
 
@@ -606,27 +712,30 @@ public enum AyuQuickAddFilterPresenter {
         let chatLabel: String
         if let peerTitle = peerTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
            !peerTitle.isEmpty {
-            chatLabel = "This Chat (\(peerTitle))"
+            chatLabel = "\(AyuLocalization.string(.filtersScopeThisChat)) (\(peerTitle))"
         } else {
-            chatLabel = "This Chat Only"
+            chatLabel = AyuLocalization.string(.filtersScopeThisChat)
         }
+        let globalLabel = AyuLocalization.string(.filtersScopeGlobal)
+        let literalLabel = AyuLocalization.string(.quickAddFilterAsLiteral)
+        let regexLabel = AyuLocalization.string(.quickAddFilterAsRegex)
 
         let alert = UIAlertController(
-            title: "Add Filter",
-            message: "Edit the text or regular expression below, then choose whether to match exact text (auto-escaped) or raw regex.",
+            title: AyuLocalization.string(.quickAddFilterTitle),
+            message: AyuLocalization.string(.quickAddFilterMessage),
             preferredStyle: .alert
         )
         alert.overrideUserInterfaceStyle = palette.overrideUserInterfaceStyle
         alert.addTextField { textField in
             textField.text = trimmedInitial
-            textField.placeholder = "Text or regex pattern"
+            textField.placeholder = AyuLocalization.string(.filtersPatternPlaceholder)
             textField.clearButtonMode = .whileEditing
             textField.autocorrectionType = .no
             textField.autocapitalizationType = .none
         }
 
         if let dialogId = dialogId {
-            alert.addAction(UIAlertAction(title: "\(chatLabel) — Escaped Literal", style: .default) { [weak presenter, weak alert] _ in
+            alert.addAction(UIAlertAction(title: "\(chatLabel) — \(literalLabel)", style: .default) { [weak presenter, weak alert] _ in
                 guard let presenter = presenter else {
                     return
                 }
@@ -640,7 +749,7 @@ public enum AyuQuickAddFilterPresenter {
                     onSaved: onSaved
                 )
             })
-            alert.addAction(UIAlertAction(title: "\(chatLabel) — Raw Regex", style: .default) { [weak presenter, weak alert] _ in
+            alert.addAction(UIAlertAction(title: "\(chatLabel) — \(regexLabel)", style: .default) { [weak presenter, weak alert] _ in
                 guard let presenter = presenter else {
                     return
                 }
@@ -656,7 +765,7 @@ public enum AyuQuickAddFilterPresenter {
             })
         }
 
-        alert.addAction(UIAlertAction(title: "Global — Escaped Literal", style: .default) { [weak presenter, weak alert] _ in
+        alert.addAction(UIAlertAction(title: "\(globalLabel) — \(literalLabel)", style: .default) { [weak presenter, weak alert] _ in
             guard let presenter = presenter else {
                 return
             }
@@ -670,7 +779,7 @@ public enum AyuQuickAddFilterPresenter {
                 onSaved: onSaved
             )
         })
-        alert.addAction(UIAlertAction(title: "Global — Raw Regex", style: .default) { [weak presenter, weak alert] _ in
+        alert.addAction(UIAlertAction(title: "\(globalLabel) — \(regexLabel)", style: .default) { [weak presenter, weak alert] _ in
             guard let presenter = presenter else {
                 return
             }
@@ -684,7 +793,7 @@ public enum AyuQuickAddFilterPresenter {
                 onSaved: onSaved
             )
         })
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.cancel), style: .cancel))
 
         presenter.present(alert, animated: true)
     }
@@ -699,19 +808,27 @@ public enum AyuQuickAddFilterPresenter {
     ) {
         let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            AyuToastHelper.show(message: "Filter pattern cannot be empty", in: presenter, palette: palette)
+            AyuToastHelper.show(
+                message: AyuUIL10n.text(
+                    en: "Filter pattern cannot be empty",
+                    zhHans: "过滤规则不能为空",
+                    ru: "Шаблон фильтра не может быть пустым"
+                ),
+                in: presenter,
+                palette: palette
+            )
             return
         }
 
         let finalPattern = escapeLiteral ? NSRegularExpression.escapedPattern(for: trimmed) : trimmed
         if let validationError = AyuFilterManager.validateRegexPattern(finalPattern, caseInsensitive: true) {
             let errorAlert = UIAlertController(
-                title: "Invalid Regular Expression",
-                message: validationError,
+                title: AyuLocalization.string(.error),
+                message: AyuLocalization.format(.filtersInvalidRegex, validationError),
                 preferredStyle: .alert
             )
             errorAlert.overrideUserInterfaceStyle = palette.overrideUserInterfaceStyle
-            errorAlert.addAction(UIAlertAction(title: "OK", style: .default))
+            errorAlert.addAction(UIAlertAction(title: AyuLocalization.string(.ok), style: .default))
             presenter.present(errorAlert, animated: true)
             return
         }
@@ -724,11 +841,18 @@ public enum AyuQuickAddFilterPresenter {
                 caseInsensitive: true,
                 dialogId: dialogId
             )
-            let scope = dialogId == nil ? "Global Filter Added" : "Chat Filter Added"
-            AyuToastHelper.show(message: scope, in: presenter, palette: palette)
+            AyuToastHelper.show(
+                message: AyuLocalization.string(.quickAddFilterSaved),
+                in: presenter,
+                palette: palette
+            )
             onSaved?()
         } catch {
-            AyuToastHelper.show(message: "Failed to Save Filter", in: presenter, palette: palette)
+            AyuToastHelper.show(
+                message: AyuLocalization.string(.couldNotSaveSetting),
+                in: presenter,
+                palette: palette
+            )
         }
     }
 }
@@ -757,6 +881,7 @@ private final class AyuFilterEditorViewController: UITableViewController, AyuThe
     private var isReversed: Bool
     private var scopedToCurrentDialog: Bool
     private var sampleText: String = "Check out this promo link!"
+    private nonisolated(unsafe) var localizationObserver: NSObjectProtocol?
 
     init(
         existingFilter: AyuRegexFilter?,
@@ -784,19 +909,18 @@ private final class AyuFilterEditorViewController: UITableViewController, AyuThe
         }
 
         super.init(style: .insetGrouped)
-
-        if isTesterMode {
-            self.title = "Live Regex Tester"
-        } else if existingFilter != nil {
-            self.title = "Edit Filter"
-        } else {
-            self.title = "New Filter"
-        }
+        self.updateLocalizedTitle()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        if let observer = self.localizationObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     override func viewDidLoad() {
@@ -810,17 +934,27 @@ private final class AyuFilterEditorViewController: UITableViewController, AyuThe
         self.tableView.keyboardDismissMode = .interactive
 
         self.navigationItem.leftBarButtonItem = UIBarButtonItem(
-            barButtonSystemItem: .cancel,
+            title: AyuLocalization.string(.cancel),
+            style: .plain,
             target: self,
             action: #selector(self.cancelTapped)
         )
-        let saveTitle = self.isTesterMode ? "Save Filter" : "Save"
         self.navigationItem.rightBarButtonItem = UIBarButtonItem(
-            title: saveTitle,
+            title: AyuLocalization.string(.save),
             style: .done,
             target: self,
             action: #selector(self.saveTapped)
         )
+
+        self.localizationObserver = NotificationCenter.default.addObserver(
+            forName: AyuLocalization.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.reloadLocalization()
+            }
+        }
 
         self.applyThemePalette(self.palette)
         self.updateValidationState()
@@ -839,6 +973,25 @@ private final class AyuFilterEditorViewController: UITableViewController, AyuThe
         }
     }
 
+    func reloadLocalization() {
+        self.updateLocalizedTitle()
+        self.navigationItem.leftBarButtonItem?.title = AyuLocalization.string(.cancel)
+        self.navigationItem.rightBarButtonItem?.title = AyuLocalization.string(.save)
+        if self.isViewLoaded {
+            self.tableView.reloadData()
+        }
+    }
+
+    private func updateLocalizedTitle() {
+        if self.isTesterMode {
+            self.title = AyuLocalization.string(.filtersLiveTesterSection)
+        } else if self.existingFilter != nil {
+            self.title = AyuLocalization.string(.filtersEditTitle)
+        } else {
+            self.title = AyuLocalization.string(.filtersAddTitle)
+        }
+    }
+
     @objc private func cancelTapped() {
         self.dismiss(animated: true)
     }
@@ -850,12 +1003,12 @@ private final class AyuFilterEditorViewController: UITableViewController, AyuThe
         )
         guard error == nil else {
             let alert = UIAlertController(
-                title: "Invalid Regular Expression",
-                message: error,
+                title: AyuLocalization.string(.error),
+                message: AyuLocalization.format(.filtersInvalidRegex, error ?? ""),
                 preferredStyle: .alert
             )
             alert.overrideUserInterfaceStyle = self.palette.overrideUserInterfaceStyle
-            alert.addAction(UIAlertAction(title: "OK", style: .default))
+            alert.addAction(UIAlertAction(title: AyuLocalization.string(.ok), style: .default))
             self.present(alert, animated: true)
             return
         }
@@ -907,13 +1060,17 @@ private final class AyuFilterEditorViewController: UITableViewController, AyuThe
         content.textProperties.font = UIFont.systemFont(ofSize: 13.0, weight: .medium)
         content.textProperties.numberOfLines = 0
         if self.patternText.isEmpty {
-            content.text = "Enter a regular expression pattern above."
+            content.text = AyuLocalization.string(.filtersPatternPlaceholder)
             content.textProperties.color = self.palette.secondaryTextColor
         } else if let error = error {
-            content.text = "Invalid: \(error)"
+            content.text = AyuLocalization.format(.filtersInvalidRegex, error)
             content.textProperties.color = self.palette.destructiveColor
         } else {
-            content.text = "Valid regular expression"
+            content.text = AyuUIL10n.text(
+                en: "Valid regular expression",
+                zhHans: "正则表达式有效",
+                ru: "Корректное регулярное выражение"
+            )
             content.textProperties.color = UIColor.systemGreen
         }
         cell.contentConfiguration = content
@@ -968,11 +1125,11 @@ private final class AyuFilterEditorViewController: UITableViewController, AyuThe
         }
         switch typed {
         case .pattern:
-            return "Regular Expression Pattern"
+            return AyuLocalization.string(.filtersPatternPlaceholder)
         case .options:
-            return "Filter Options"
+            return AyuUIL10n.text(en: "Filter Options", zhHans: "过滤选项", ru: "Параметры фильтра")
         case .liveTest:
-            return "Live Test Sample"
+            return AyuLocalization.string(.filtersLiveTesterSection)
         }
     }
 
@@ -982,11 +1139,19 @@ private final class AyuFilterEditorViewController: UITableViewController, AyuThe
         }
         switch typed {
         case .pattern:
-            return "Uses ICU regular expressions with multiline anchors enabled. You can also match message type tags like <type>1</type>."
+            return AyuUIL10n.text(
+                en: "Uses ICU regular expressions with multiline anchors enabled. You can also match message type tags like <type>1</type>.",
+                zhHans: "使用支持多行锚点的 ICU 正则表达式，也支持匹配如 <type>1</type> 的消息类型标签。",
+                ru: "Используются регулярные выражения ICU с многострочными якорями. Также поддерживаются теги типов сообщений, например <type>1</type>."
+            )
         case .options:
             return nil
         case .liveTest:
-            return "Evaluates the pattern above against sample text in real time."
+            return AyuUIL10n.text(
+                en: "Evaluates the pattern above against sample text in real time.",
+                zhHans: "根据示例文本实时测试上方正则表达式的匹配结果。",
+                ru: "Проверяет шаблон выше на примере текста в реальном времени."
+            )
         }
     }
 
@@ -1009,7 +1174,7 @@ private final class AyuFilterEditorViewController: UITableViewController, AyuThe
                 }
                 cell.configure(
                     text: self.patternText,
-                    placeholder: "e.g. (promo|spam|airdrop)",
+                    placeholder: AyuLocalization.string(.filtersPatternPlaceholder),
                     isMonospaced: true,
                     palette: self.palette
                 ) { [weak self] newText in
@@ -1037,8 +1202,12 @@ private final class AyuFilterEditorViewController: UITableViewController, AyuThe
             switch indexPath.row {
             case 0:
                 cell.configure(
-                    title: "Enabled",
-                    subtitle: "Evaluate this pattern while Filters are active",
+                    title: AyuLocalization.string(.enabled),
+                    subtitle: AyuUIL10n.text(
+                        en: "Evaluate this pattern while Filters are active",
+                        zhHans: "在启用过滤功能时应用此规则",
+                        ru: "Проверять этот шаблон при включённых фильтрах"
+                    ),
                     isOn: self.isEnabledFlag,
                     palette: self.palette
                 ) { [weak self] isOn in
@@ -1046,8 +1215,12 @@ private final class AyuFilterEditorViewController: UITableViewController, AyuThe
                 }
             case 1:
                 cell.configure(
-                    title: "Case Insensitive",
-                    subtitle: "Match uppercase and lowercase letters identically",
+                    title: AyuLocalization.string(.filtersCaseInsensitive),
+                    subtitle: AyuUIL10n.text(
+                        en: "Match uppercase and lowercase letters identically",
+                        zhHans: "匹配时不区分英文字母大小写",
+                        ru: "Игнорировать регистр букв при совпадении"
+                    ),
                     isOn: self.isCaseInsensitive,
                     palette: self.palette
                 ) { [weak self] isOn in
@@ -1056,8 +1229,12 @@ private final class AyuFilterEditorViewController: UITableViewController, AyuThe
                 }
             case 2:
                 cell.configure(
-                    title: "Reversed",
-                    subtitle: "Hide messages that do NOT match this pattern",
+                    title: AyuLocalization.string(.filtersReversed),
+                    subtitle: AyuUIL10n.text(
+                        en: "Hide messages that do NOT match this pattern",
+                        zhHans: "隐藏未命中此正则表达式的消息",
+                        ru: "Скрывать сообщения, НЕ совпадающие с шаблоном"
+                    ),
                     isOn: self.isReversed,
                     palette: self.palette
                 ) { [weak self] isOn in
@@ -1067,10 +1244,19 @@ private final class AyuFilterEditorViewController: UITableViewController, AyuThe
             default:
                 let chatName = self.peerTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 let scopeSubtitle = chatName.isEmpty
-                    ? "Off = Global filter across all chats"
-                    : "On = \(chatName) only; Off = Global"
+                    ? AyuUIL10n.text(
+                        en: "Off = Global filter across all chats",
+                        zhHans: "关闭 = 对所有聊天全局生效",
+                        ru: "Выкл. = Глобальный фильтр для всех чатов"
+                    )
+                    : AyuUIL10n.format(
+                        en: "On = %@ only; Off = Global",
+                        zhHans: "开启 = 仅 %@；关闭 = 全局生效",
+                        ru: "Вкл. = Только %@; Выкл. = Глобально",
+                        chatName
+                    )
                 cell.configure(
-                    title: "This Chat Only",
+                    title: AyuLocalization.string(.filtersScopeThisChat),
                     subtitle: scopeSubtitle,
                     isOn: self.scopedToCurrentDialog,
                     palette: self.palette
@@ -1090,7 +1276,11 @@ private final class AyuFilterEditorViewController: UITableViewController, AyuThe
                 }
                 cell.configure(
                     text: self.sampleText,
-                    placeholder: "Enter sample message text",
+                    placeholder: AyuUIL10n.text(
+                        en: "Enter sample message text",
+                        zhHans: "输入测试消息文本",
+                        ru: "Введите пример текста сообщения"
+                    ),
                     isMonospaced: false,
                     palette: self.palette
                 ) { [weak self] newText in

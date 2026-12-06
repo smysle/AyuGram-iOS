@@ -44,12 +44,13 @@ public final class AyuLinkPreviewRulesViewController: UITableViewController, Ayu
     private var lastTestResult: AyuUrlLiveTestResult?
 
     private nonisolated(unsafe) var settingsObserver: NSObjectProtocol?
+    private nonisolated(unsafe) var localizationObserver: NSObjectProtocol?
 
     public init(palette: AyuThemePalette = AyuThemePalette()) {
         self.palette = palette
         self.configuration = AyuSettingsManager.shared.currentConfiguration
         super.init(style: .insetGrouped)
-        self.title = "URL Hygiene & Previews"
+        self.title = AyuLocalization.string(.linkPreviewRulesTitle)
     }
 
     @available(*, unavailable)
@@ -59,6 +60,9 @@ public final class AyuLinkPreviewRulesViewController: UITableViewController, Ayu
 
     deinit {
         if let observer = self.settingsObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        if let observer = self.localizationObserver {
             NotificationCenter.default.removeObserver(observer)
         }
     }
@@ -88,6 +92,16 @@ public final class AyuLinkPreviewRulesViewController: UITableViewController, Ayu
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.refreshState()
+            }
+        }
+
+        self.localizationObserver = NotificationCenter.default.addObserver(
+            forName: AyuLocalization.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.reloadLocalization()
             }
         }
 
@@ -122,6 +136,11 @@ public final class AyuLinkPreviewRulesViewController: UITableViewController, Ayu
         }
     }
 
+    public func reloadLocalization() {
+        self.title = AyuLocalization.string(.linkPreviewRulesTitle)
+        self.refreshState()
+    }
+
     // MARK: - State
 
     private func refreshState() {
@@ -141,7 +160,11 @@ public final class AyuLinkPreviewRulesViewController: UITableViewController, Ayu
         do {
             try AyuSettingsManager.shared.update(mutate)
         } catch {
-            AyuToastHelper.show(message: "Could not save URL Hygiene setting", in: self, palette: self.palette)
+            AyuToastHelper.show(
+                message: AyuLocalization.string(.couldNotSaveSetting),
+                in: self,
+                palette: self.palette
+            )
         }
     }
 
@@ -173,14 +196,14 @@ public final class AyuLinkPreviewRulesViewController: UITableViewController, Ayu
         }
         switch typed {
         case .toggles:
-            return "URL Hygiene"
+            return AyuLocalization.string(.sectionUrlHygiene)
         case .rules:
             let summary = AyuUrlHygienePresentationBuilder.buildSummary(configuration: self.configuration)
-            return "Link Preview Rules (\(summary.activeRulesBadge))"
+            return "\(AyuLocalization.string(.linkPreviewRulesTitle)) (\(summary.activeRulesBadge))"
         case .ruleActions:
-            return "Manage Rules"
+            return AyuUIL10n.text(en: "Manage Rules", zhHans: "管理规则", ru: "Управление правилами")
         case .liveTester:
-            return "Live URL Tester"
+            return AyuLocalization.string(.linkPreviewLiveTester)
         }
     }
 
@@ -190,13 +213,29 @@ public final class AyuLinkPreviewRulesViewController: UITableViewController, Ayu
         }
         switch typed {
         case .toggles:
-            return "OAuth/login URLs and signed links (hmac, sig, x-amz-signature, etc.) are automatically preserved when stripping tracking parameters."
+            return AyuUIL10n.text(
+                en: "OAuth/login URLs and signed links (hmac, sig, x-amz-signature, etc.) are automatically preserved when stripping tracking parameters.",
+                zhHans: "移除追踪参数时，会自动保留 OAuth 登录链接与签名参数（hmac、sig、x-amz-signature 等）。",
+                ru: "Ссылки OAuth/входа и подписанные URL (hmac, sig, x-amz-signature и др.) автоматически сохраняются при очистке трекинг-параметров."
+            )
         case .rules:
-            return "Tap a rule to edit it, toggle its switch to enable/disable, or swipe left to remove."
+            return AyuUIL10n.text(
+                en: "Tap a rule to edit it, toggle its switch to enable/disable, or swipe left to remove.",
+                zhHans: "点击规则可编辑，切换开关可启用或停用，向左滑动可删除。",
+                ru: "Нажмите на правило для редактирования, используйте переключатель или смахните влево для удаления."
+            )
         case .ruleActions:
-            return "Raw text format: [#][regex:]<match>=<replacement> (one rule per line)."
+            return AyuUIL10n.text(
+                en: "Raw text format: [#][regex:]<match>=<replacement> (one rule per line).",
+                zhHans: "纯文本格式：[#][regex:]<匹配>=<替换>（每行一条规则）。",
+                ru: "Текстовый формат: [#][regex:]<шаблон>=<замена> (по одному правилу в строке)."
+            )
         case .liveTester:
-            return "Enter or paste any URL to verify unsafe scheme blocking, tracking removal, and link preview rewriting. Tap a result row to copy."
+            return AyuUIL10n.text(
+                en: "Enter or paste any URL to verify unsafe scheme blocking, tracking removal, and link preview rewriting. Tap a result row to copy.",
+                zhHans: "输入或粘贴任意链接以验证不安全协议拦截、追踪参数移除与预览改写。点击结果行即可复制。",
+                ru: "Введите или вставьте любой URL для проверки блокировки опасных схем, удаления трекинга и перезаписи превью. Нажмите на результат, чтобы скопировать."
+            )
         }
     }
 
@@ -218,8 +257,8 @@ public final class AyuLinkPreviewRulesViewController: UITableViewController, Ayu
                 return self.dequeueToggleCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    title: "Strip URL Tracking Parameters",
-                    subtitle: "Remove utm_*, fbclid, si, share_*, and X/Twitter tracking params",
+                    title: AyuLocalization.string(.stripUrlTrackingParams),
+                    subtitle: AyuLocalization.string(.stripUrlTrackingParamsSub),
                     isOn: self.configuration.stripUrlTrackingParams
                 ) { [weak self] isOn in
                     self?.mutateConfiguration { $0.stripUrlTrackingParams = isOn }
@@ -228,8 +267,8 @@ public final class AyuLinkPreviewRulesViewController: UITableViewController, Ayu
                 return self.dequeueToggleCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    title: "Improve Link Previews",
-                    subtitle: "Rewrite supported social media URLs using enabled rules below",
+                    title: AyuLocalization.string(.improveLinkPreviews),
+                    subtitle: AyuLocalization.string(.improveLinkPreviewsSub),
                     isOn: self.configuration.improveLinkPreviews
                 ) { [weak self] isOn in
                     self?.mutateConfiguration { $0.improveLinkPreviews = isOn }
@@ -238,8 +277,8 @@ public final class AyuLinkPreviewRulesViewController: UITableViewController, Ayu
                 return self.dequeueToggleCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    title: "Disable Open Link Warning",
-                    subtitle: "Skip Telegram's external link confirmation prompt (unsafe schemes remain blocked)",
+                    title: AyuLocalization.string(.disableOpenLinkWarning),
+                    subtitle: AyuLocalization.string(.disableOpenLinkWarningSub),
                     isOn: self.configuration.disableOpenLinkWarning
                 ) { [weak self] isOn in
                     self?.mutateConfiguration { $0.disableOpenLinkWarning = isOn }
@@ -252,7 +291,11 @@ public final class AyuLinkPreviewRulesViewController: UITableViewController, Ayu
                 cell.selectionStyle = .none
                 cell.backgroundColor = self.palette.sectionBackgroundColor
                 var content = cell.defaultContentConfiguration()
-                content.text = "No link preview rules configured."
+                content.text = AyuUIL10n.text(
+                    en: "No link preview rules configured.",
+                    zhHans: "尚未配置任何链接预览改写规则。",
+                    ru: "Правила превью ссылок не настроены."
+                )
                 content.textProperties.color = self.palette.secondaryTextColor
                 content.textProperties.font = UIFont.preferredFont(forTextStyle: .subheadline)
                 cell.contentConfiguration = content
@@ -261,12 +304,12 @@ public final class AyuLinkPreviewRulesViewController: UITableViewController, Ayu
 
             let rule = self.configuration.linkPreviewRules[indexPath.row]
             let title = "\(rule.match) → \(rule.replacement)"
-            let subtitle: String
-            if rule.isRegex {
-                subtitle = rule.enabled ? "Regex Rule" : "Regex Rule • Disabled"
-            } else {
-                subtitle = rule.enabled ? "Host Rule" : "Host Rule • Disabled"
-            }
+            let ruleKind = rule.isRegex
+                ? AyuLocalization.string(.linkPreviewRegexRule)
+                : AyuLocalization.string(.linkPreviewHostRule)
+            let subtitle = rule.enabled
+                ? ruleKind
+                : "\(ruleKind) • \(AyuLocalization.string(.disabled))"
             let ruleIndex = indexPath.row
             guard let cell = tableView.dequeueReusableCell(
                 withIdentifier: AyuM2ToggleCell.reuseIdentifier,
@@ -301,21 +344,21 @@ public final class AyuLinkPreviewRulesViewController: UITableViewController, Ayu
                 return self.dequeueActionCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    title: "Add Rule",
+                    title: AyuLocalization.string(.linkPreviewAddRule),
                     isDestructive: false
                 )
             case .editRawText:
                 return self.dequeueActionCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    title: "Edit as Raw Text",
+                    title: AyuLocalization.string(.linkPreviewEditRaw),
                     isDestructive: false
                 )
             case .resetDefaults:
                 return self.dequeueActionCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    title: "Reset Default Rules",
+                    title: AyuLocalization.string(.linkPreviewResetDefaults),
                     isDestructive: true
                 )
             }
@@ -326,7 +369,9 @@ public final class AyuLinkPreviewRulesViewController: UITableViewController, Ayu
             }
             switch row {
             case .promptInput:
-                let title = self.lastTestResult == nil ? "Test a URL" : "Test Another URL"
+                let title = self.lastTestResult == nil
+                    ? AyuUIL10n.text(en: "Test a URL", zhHans: "测试链接", ru: "Проверить URL")
+                    : AyuUIL10n.text(en: "Test Another URL", zhHans: "测试其他链接", ru: "Проверить другой URL")
                 return self.dequeueActionCell(
                     tableView: tableView,
                     indexPath: indexPath,
@@ -337,9 +382,9 @@ public final class AyuLinkPreviewRulesViewController: UITableViewController, Ayu
                 return self.dequeueValueCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    title: "Input URL",
+                    title: AyuUIL10n.text(en: "Input URL", zhHans: "原始链接", ru: "Исходный URL"),
                     subtitle: self.lastTestResult?.originalUrl,
-                    value: "Copy",
+                    value: AyuLocalization.string(.copy),
                     valueColor: self.palette.accentColor
                 )
             case .externalScheme:
@@ -347,9 +392,21 @@ public final class AyuLinkPreviewRulesViewController: UITableViewController, Ayu
                 return self.dequeueValueCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    title: "Unsafe External",
-                    subtitle: isUnsafe ? "Blocked scheme or malformed URL" : "Allowed external scheme",
-                    value: isUnsafe ? "Blocked" : "Safe",
+                    title: AyuUIL10n.text(en: "External Scheme", zhHans: "外部协议检查", ru: "Внешняя схема"),
+                    subtitle: isUnsafe
+                        ? AyuUIL10n.text(
+                            en: "Blocked scheme or malformed URL",
+                            zhHans: "已拦截的不安全协议或无效 URL",
+                            ru: "Заблокированная схема или некорректный URL"
+                        )
+                        : AyuUIL10n.text(
+                            en: "Allowed external scheme",
+                            zhHans: "安全的外部链接协议",
+                            ru: "Безопасная внешняя схема"
+                        ),
+                    value: isUnsafe
+                        ? AyuUIL10n.text(en: "Blocked", zhHans: "已拦截", ru: "Заблокировано")
+                        : AyuUIL10n.text(en: "Safe", zhHans: "安全", ru: "Безопасно"),
                     valueColor: isUnsafe ? self.palette.destructiveColor : UIColor.systemGreen
                 )
             case .strippedUrl:
@@ -358,9 +415,15 @@ public final class AyuLinkPreviewRulesViewController: UITableViewController, Ayu
                 return self.dequeueValueCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    title: "Cleaned URL (Tracking Stripped)",
+                    title: AyuUIL10n.text(
+                        en: "Cleaned URL (Tracking Stripped)",
+                        zhHans: "净化后链接（已去追踪）",
+                        ru: "Очищенный URL (без трекинга)"
+                    ),
                     subtitle: result?.strippedUrl,
-                    value: didStrip ? "Cleaned" : "Unchanged",
+                    value: didStrip
+                        ? AyuUIL10n.text(en: "Cleaned", zhHans: "已净化", ru: "Очищен")
+                        : AyuUIL10n.text(en: "Unchanged", zhHans: "未变更", ru: "Без изменений"),
                     valueColor: didStrip ? self.palette.accentColor : self.palette.secondaryTextColor
                 )
             case .rewrittenUrl:
@@ -369,9 +432,15 @@ public final class AyuLinkPreviewRulesViewController: UITableViewController, Ayu
                 return self.dequeueValueCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    title: "Preview Rewrite URL",
+                    title: AyuUIL10n.text(
+                        en: "Preview Rewrite URL",
+                        zhHans: "预览改写后链接",
+                        ru: "URL перезаписи превью"
+                    ),
                     subtitle: result?.rewrittenPreviewUrl,
-                    value: didRewrite ? "Rewritten" : "Unchanged",
+                    value: didRewrite
+                        ? AyuUIL10n.text(en: "Rewritten", zhHans: "已改写", ru: "Перезаписан")
+                        : AyuUIL10n.text(en: "Unchanged", zhHans: "未变更", ru: "Без изменений"),
                     valueColor: didRewrite ? self.palette.accentColor : self.palette.secondaryTextColor
                 )
             }
@@ -441,17 +510,32 @@ public final class AyuLinkPreviewRulesViewController: UITableViewController, Ayu
                 self.presentUrlTesterAlert()
             case .inputUrl:
                 if let url = self.lastTestResult?.originalUrl, !url.isEmpty {
-                    AyuToastHelper.copyToClipboard(url, feedbackMessage: "Copied Input URL", in: self, palette: self.palette)
+                    AyuToastHelper.copyToClipboard(
+                        url,
+                        feedbackMessage: AyuLocalization.string(.copied),
+                        in: self,
+                        palette: self.palette
+                    )
                 }
             case .externalScheme:
                 break
             case .strippedUrl:
                 if let url = self.lastTestResult?.strippedUrl, !url.isEmpty {
-                    AyuToastHelper.copyToClipboard(url, feedbackMessage: "Copied Cleaned URL", in: self, palette: self.palette)
+                    AyuToastHelper.copyToClipboard(
+                        url,
+                        feedbackMessage: AyuLocalization.string(.copied),
+                        in: self,
+                        palette: self.palette
+                    )
                 }
             case .rewrittenUrl:
                 if let url = self.lastTestResult?.rewrittenPreviewUrl, !url.isEmpty {
-                    AyuToastHelper.copyToClipboard(url, feedbackMessage: "Copied Preview Rewrite URL", in: self, palette: self.palette)
+                    AyuToastHelper.copyToClipboard(
+                        url,
+                        feedbackMessage: AyuLocalization.string(.copied),
+                        in: self,
+                        palette: self.palette
+                    )
                 }
             }
         }
@@ -476,7 +560,9 @@ public final class AyuLinkPreviewRulesViewController: UITableViewController, Ayu
                 }
             }
             if let self = self {
-                let message = existingRule == nil ? "Rule Added" : "Rule Updated"
+                let message = existingRule == nil
+                    ? AyuUIL10n.text(en: "Rule added", zhHans: "已添加规则", ru: "Правило добавлено")
+                    : AyuUIL10n.text(en: "Rule updated", zhHans: "已更新规则", ru: "Правило обновлено")
                 AyuToastHelper.show(message: message, in: self, palette: self.palette)
             }
         }
@@ -490,8 +576,12 @@ public final class AyuLinkPreviewRulesViewController: UITableViewController, Ayu
         let defaultText = AyuUrlHygiene.formatLinkPreviewRulesText(AyuConfiguration.defaultLinkPreviewRules)
 
         let editor = AyuM2RawTextEditorViewController(
-            title: "Edit Rules (Raw Text)",
-            headerText: "One rule per line: host.com=replacement.com, regex:pattern=replacement, or prefix # to disable a rule.",
+            title: AyuLocalization.string(.linkPreviewEditRaw),
+            headerText: AyuUIL10n.text(
+                en: "One rule per line: host.com=replacement.com, regex:pattern=replacement, or prefix # to disable a rule.",
+                zhHans: "每行一条规则：host.com=replacement.com、regex:pattern=replacement，或在行首加 # 停用规则。",
+                ru: "По одному правилу в строке: host.com=replacement.com, regex:pattern=replacement или префикс # для отключения."
+            ),
             initialText: currentText,
             defaultText: defaultText,
             isMonospaced: true,
@@ -499,7 +589,12 @@ public final class AyuLinkPreviewRulesViewController: UITableViewController, Ayu
             validator: { rawText in
                 let result = AyuUrlHygiene.parseLinkPreviewRulesText(rawText)
                 if !result.isValid {
-                    return "Syntax error on line \(result.errorLine). Check host names, regex syntax, and safe replacement URLs."
+                    return AyuUIL10n.format(
+                        en: "Syntax error on line %d. Check host names, regex syntax, and safe replacement URLs.",
+                        zhHans: "第 %d 行语法错误，请检查域名、正则表达式语法和安全的替换地址。",
+                        ru: "Ошибка синтаксиса в строке %d. Проверьте домены, синтаксис regex и безопасные URL замены.",
+                        result.errorLine
+                    )
                 }
                 return nil
             }
@@ -511,7 +606,12 @@ public final class AyuLinkPreviewRulesViewController: UITableViewController, Ayu
             self?.mutateConfiguration { $0.linkPreviewRules = parsed.rules }
             if let self = self {
                 AyuToastHelper.show(
-                    message: "Saved \(parsed.rules.count) Rules",
+                    message: AyuUIL10n.format(
+                        en: "Saved %d rules",
+                        zhHans: "已保存 %d 条规则",
+                        ru: "Сохранено правил: %d",
+                        parsed.rules.count
+                    ),
                     in: self,
                     palette: self.palette
                 )
@@ -524,26 +624,42 @@ public final class AyuLinkPreviewRulesViewController: UITableViewController, Ayu
 
     private func presentResetDefaultsConfirmation() {
         let alert = UIAlertController(
-            title: "Reset Link Preview Rules?",
-            message: "Restores the built-in default rules (Twitter/X, TikTok, Reddit, Instagram, Pixiv).",
+            title: AyuLocalization.string(.linkPreviewResetDefaults),
+            message: AyuUIL10n.text(
+                en: "Restores the built-in default rules (Twitter/X, TikTok, Reddit, Instagram, Pixiv).",
+                zhHans: "将恢复内置默认改写规则（Twitter/X、TikTok、Reddit、Instagram、Pixiv）。",
+                ru: "Восстанавливает встроенные правила по умолчанию (Twitter/X, TikTok, Reddit, Instagram, Pixiv)."
+            ),
             preferredStyle: .alert
         )
         alert.overrideUserInterfaceStyle = self.palette.overrideUserInterfaceStyle
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Reset Defaults", style: .destructive) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.cancel), style: .cancel))
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.reset), style: .destructive) { [weak self] _ in
             guard let self = self else {
                 return
             }
             self.mutateConfiguration { $0.linkPreviewRules = AyuConfiguration.defaultLinkPreviewRules }
-            AyuToastHelper.show(message: "Default Rules Restored", in: self, palette: self.palette)
+            AyuToastHelper.show(
+                message: AyuUIL10n.text(
+                    en: "Default rules restored",
+                    zhHans: "已恢复默认规则",
+                    ru: "Стандартные правила восстановлены"
+                ),
+                in: self,
+                palette: self.palette
+            )
         })
         self.present(alert, animated: true)
     }
 
     private func presentUrlTesterAlert() {
         let alert = UIAlertController(
-            title: "Live URL Tester",
-            message: "Enter or paste a URL to test external scheme safety, tracking removal, and link preview rewriting.",
+            title: AyuLocalization.string(.linkPreviewLiveTester),
+            message: AyuUIL10n.text(
+                en: "Enter or paste a URL to test external scheme safety, tracking removal, and link preview rewriting.",
+                zhHans: "输入或粘贴一个 URL 以测试外链安全性、追踪参数移除与预览改写效果。",
+                ru: "Введите или вставьте URL для проверки безопасности схемы, удаления трекинга и перезаписи превью."
+            ),
             preferredStyle: .alert
         )
         alert.overrideUserInterfaceStyle = self.palette.overrideUserInterfaceStyle
@@ -555,28 +671,50 @@ public final class AyuLinkPreviewRulesViewController: UITableViewController, Ayu
             textField.autocapitalizationType = .none
             textField.clearButtonMode = .whileEditing
         }
-        alert.addAction(UIAlertAction(title: "Test Clipboard", style: .default) { [weak self] _ in
-            guard let self = self else {
-                return
+        alert.addAction(
+            UIAlertAction(
+                title: AyuUIL10n.text(
+                    en: "Test Clipboard",
+                    zhHans: "测试剪贴板链接",
+                    ru: "Проверить буфер обмена"
+                ),
+                style: .default
+            ) { [weak self] _ in
+                guard let self = self else {
+                    return
+                }
+                let clipboard = UIPasteboard.general.string ?? ""
+                self.runLiveUrlTest(rawUrl: clipboard)
             }
-            let clipboard = UIPasteboard.general.string ?? ""
-            self.runLiveUrlTest(rawUrl: clipboard)
-        })
-        alert.addAction(UIAlertAction(title: "Test", style: .default) { [weak self, weak alert] _ in
-            guard let self = self else {
-                return
+        )
+        alert.addAction(
+            UIAlertAction(
+                title: AyuUIL10n.text(en: "Test", zhHans: "测试", ru: "Проверить"),
+                style: .default
+            ) { [weak self, weak alert] _ in
+                guard let self = self else {
+                    return
+                }
+                let raw = alert?.textFields?.first?.text ?? ""
+                self.runLiveUrlTest(rawUrl: raw)
             }
-            let raw = alert?.textFields?.first?.text ?? ""
-            self.runLiveUrlTest(rawUrl: raw)
-        })
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        )
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.cancel), style: .cancel))
         self.present(alert, animated: true)
     }
 
     private func runLiveUrlTest(rawUrl: String) {
         let trimmed = rawUrl.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            AyuToastHelper.show(message: "Enter a URL to test", in: self, palette: self.palette)
+            AyuToastHelper.show(
+                message: AyuUIL10n.text(
+                    en: "Enter a URL to test",
+                    zhHans: "请输入要测试的 URL",
+                    ru: "Введите URL для проверки"
+                ),
+                in: self,
+                palette: self.palette
+            )
             return
         }
         self.lastTestResult = AyuUrlHygienePresentationBuilder.testUrl(
@@ -672,6 +810,7 @@ private final class AyuLinkPreviewRuleEditorViewController: UITableViewControlle
     private var replacementText: String
     private var isRegex: Bool
     private var isEnabledFlag: Bool
+    private nonisolated(unsafe) var localizationObserver: NSObjectProtocol?
 
     init(
         existingRule: AyuLinkPreviewRule?,
@@ -686,12 +825,18 @@ private final class AyuLinkPreviewRuleEditorViewController: UITableViewControlle
         self.isRegex = existingRule?.isRegex ?? false
         self.isEnabledFlag = existingRule?.enabled ?? true
         super.init(style: .insetGrouped)
-        self.title = existingRule == nil ? "Add Preview Rule" : "Edit Preview Rule"
+        self.updateLocalizedTitle()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        if let observer = self.localizationObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     override func viewDidLoad() {
@@ -705,15 +850,27 @@ private final class AyuLinkPreviewRuleEditorViewController: UITableViewControlle
         self.tableView.keyboardDismissMode = .interactive
 
         self.navigationItem.leftBarButtonItem = UIBarButtonItem(
-            barButtonSystemItem: .cancel,
+            title: AyuLocalization.string(.cancel),
+            style: .plain,
             target: self,
             action: #selector(self.cancelTapped)
         )
         self.navigationItem.rightBarButtonItem = UIBarButtonItem(
-            barButtonSystemItem: .save,
+            title: AyuLocalization.string(.save),
+            style: .done,
             target: self,
             action: #selector(self.saveTapped)
         )
+
+        self.localizationObserver = NotificationCenter.default.addObserver(
+            forName: AyuLocalization.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.reloadLocalization()
+            }
+        }
 
         self.applyThemePalette(self.palette)
         self.updateValidationUI()
@@ -730,6 +887,21 @@ private final class AyuLinkPreviewRuleEditorViewController: UITableViewControlle
         if self.isViewLoaded {
             self.tableView.reloadData()
         }
+    }
+
+    func reloadLocalization() {
+        self.updateLocalizedTitle()
+        self.navigationItem.leftBarButtonItem?.title = AyuLocalization.string(.cancel)
+        self.navigationItem.rightBarButtonItem?.title = AyuLocalization.string(.save)
+        if self.isViewLoaded {
+            self.tableView.reloadData()
+        }
+    }
+
+    private func updateLocalizedTitle() {
+        self.title = self.existingRule == nil
+            ? AyuLocalization.string(.linkPreviewAddRule)
+            : AyuUIL10n.text(en: "Edit Rewrite Rule", zhHans: "编辑改写规则", ru: "Изменить правило")
     }
 
     @objc private func cancelTapped() {
@@ -784,16 +956,32 @@ private final class AyuLinkPreviewRuleEditorViewController: UITableViewControlle
         let trimmedReplacement = self.replacementText.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmedMatch.isEmpty || trimmedReplacement.isEmpty {
             content.text = self.isRegex
-                ? "Enter a regex pattern and replacement."
-                : "Enter a source domain (e.g. x.com) and replacement domain (e.g. fixupx.com)."
+                ? AyuUIL10n.text(
+                    en: "Enter a regex pattern and replacement.",
+                    zhHans: "请输入正则表达式与替换模板。",
+                    ru: "Введите шаблон regex и строку замены."
+                )
+                : AyuUIL10n.text(
+                    en: "Enter a source domain (e.g. x.com) and replacement domain (e.g. fixupx.com).",
+                    zhHans: "请输入源域名（如 x.com）与替换域名（如 fixupx.com）。",
+                    ru: "Введите исходный домен (напр. x.com) и домен замены (напр. fixupx.com)."
+                )
             content.textProperties.color = self.palette.secondaryTextColor
         } else if isValid {
-            content.text = "Valid rule"
+            content.text = AyuUIL10n.text(en: "Valid rule", zhHans: "规则有效", ru: "Корректное правило")
             content.textProperties.color = UIColor.systemGreen
         } else {
             content.text = self.isRegex
-                ? "Invalid regex syntax or unsafe replacement scheme."
-                : "Both fields must be valid DNS hostnames (e.g. twitter.com → fixupx.com)."
+                ? AyuUIL10n.text(
+                    en: "Invalid regex syntax or unsafe replacement scheme.",
+                    zhHans: "正则表达式语法无效或替换协议不安全。",
+                    ru: "Некорректный синтаксис regex или небезопасная схема замены."
+                )
+                : AyuUIL10n.text(
+                    en: "Both fields must be valid DNS hostnames (e.g. twitter.com → fixupx.com).",
+                    zhHans: "两个字段都必须是有效的域名（例如 twitter.com → fixupx.com）。",
+                    ru: "Оба поля должны быть корректными доменами (напр. twitter.com → fixupx.com)."
+                )
             content.textProperties.color = self.palette.destructiveColor
         }
         cell.contentConfiguration = content
@@ -821,9 +1009,9 @@ private final class AyuLinkPreviewRuleEditorViewController: UITableViewControlle
         }
         switch typed {
         case .fields:
-            return "Match & Replacement"
+            return AyuUIL10n.text(en: "Match & Replacement", zhHans: "匹配与替换", ru: "Совпадение и замена")
         case .options:
-            return "Rule Options"
+            return AyuUIL10n.text(en: "Rule Options", zhHans: "规则选项", ru: "Параметры правила")
         }
     }
 
@@ -842,7 +1030,17 @@ private final class AyuLinkPreviewRuleEditorViewController: UITableViewControlle
                 }
                 cell.configure(
                     text: self.matchText,
-                    placeholder: self.isRegex ? "Match regex (e.g. ^m\\.example\\.com$)" : "Match host (e.g. x.com)",
+                    placeholder: self.isRegex
+                        ? AyuUIL10n.text(
+                            en: "Match regex (e.g. ^m\\.example\\.com$)",
+                            zhHans: "匹配正则（如 ^m\\.example\\.com$）",
+                            ru: "Regex совпадения (напр. ^m\\.example\\.com$)"
+                        )
+                        : AyuUIL10n.text(
+                            en: "Match host (e.g. x.com)",
+                            zhHans: "源域名（如 x.com）",
+                            ru: "Исходный домен (напр. x.com)"
+                        ),
                     isMonospaced: true,
                     palette: self.palette
                 ) { [weak self] text in
@@ -859,7 +1057,17 @@ private final class AyuLinkPreviewRuleEditorViewController: UITableViewControlle
                 }
                 cell.configure(
                     text: self.replacementText,
-                    placeholder: self.isRegex ? "Replacement template" : "Replacement host (e.g. fixupx.com)",
+                    placeholder: self.isRegex
+                        ? AyuUIL10n.text(
+                            en: "Replacement template",
+                            zhHans: "替换模板",
+                            ru: "Шаблон замены"
+                        )
+                        : AyuUIL10n.text(
+                            en: "Replacement host (e.g. fixupx.com)",
+                            zhHans: "替换域名（如 fixupx.com）",
+                            ru: "Домен замены (напр. fixupx.com)"
+                        ),
                     isMonospaced: true,
                     palette: self.palette
                 ) { [weak self] text in
@@ -882,8 +1090,12 @@ private final class AyuLinkPreviewRuleEditorViewController: UITableViewControlle
             }
             if indexPath.row == 0 {
                 cell.configure(
-                    title: "Regex Rule",
-                    subtitle: "Match using regular expression instead of exact host name",
+                    title: AyuLocalization.string(.linkPreviewRegexRule),
+                    subtitle: AyuUIL10n.text(
+                        en: "Match using regular expression instead of exact host name",
+                        zhHans: "使用正则表达式而非精确域名进行匹配",
+                        ru: "Использовать регулярное выражение вместо точного домена"
+                    ),
                     isOn: self.isRegex,
                     palette: self.palette
                 ) { [weak self] isOn in
@@ -892,8 +1104,12 @@ private final class AyuLinkPreviewRuleEditorViewController: UITableViewControlle
                 }
             } else {
                 cell.configure(
-                    title: "Enabled",
-                    subtitle: "Apply this rule when Improve Link Previews is turned on",
+                    title: AyuLocalization.string(.enabled),
+                    subtitle: AyuUIL10n.text(
+                        en: "Apply this rule when Improve Link Previews is turned on",
+                        zhHans: "开启“链接预览改写”时启用此规则",
+                        ru: "Применять правило, когда включено улучшение превью"
+                    ),
                     isOn: self.isEnabledFlag,
                     palette: self.palette
                 ) { [weak self] isOn in

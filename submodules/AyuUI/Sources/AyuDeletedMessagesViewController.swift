@@ -1,5 +1,6 @@
 #if canImport(UIKit)
 import AyuCore
+import AyuSettings
 import Foundation
 import UIKit
 
@@ -20,6 +21,7 @@ public final class AyuDeletedMessagesViewController: UITableViewController, AyuT
     private var dialogRows: [AyuDeletedDialogRowPresentation] = []
     private var messageRows: [AyuDeletedMessageRowPresentation] = []
     private nonisolated(unsafe) var historyObserver: NSObjectProtocol?
+    private nonisolated(unsafe) var localizationObserver: NSObjectProtocol?
 
     public init(
         userId: Int64,
@@ -32,13 +34,7 @@ public final class AyuDeletedMessagesViewController: UITableViewController, AyuT
         self.peerTitle = peerTitle
         self.palette = palette
         super.init(style: .insetGrouped)
-
-        if let dialogId = dialogId {
-            let trimmedTitle = peerTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            self.title = trimmedTitle.isEmpty ? "Deleted (\(dialogId))" : trimmedTitle
-        } else {
-            self.title = "Deleted Archive"
-        }
+        self.updateLocalizedTitle()
     }
 
     @available(*, unavailable)
@@ -48,6 +44,9 @@ public final class AyuDeletedMessagesViewController: UITableViewController, AyuT
 
     deinit {
         if let observer = self.historyObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        if let observer = self.localizationObserver {
             NotificationCenter.default.removeObserver(observer)
         }
     }
@@ -64,14 +63,14 @@ public final class AyuDeletedMessagesViewController: UITableViewController, AyuT
 
         if self.dialogId != nil {
             self.navigationItem.rightBarButtonItem = UIBarButtonItem(
-                title: "Clear",
+                title: AyuLocalization.string(.clear),
                 style: .plain,
                 target: self,
                 action: #selector(self.clearDialogTapped)
             )
         } else {
             self.navigationItem.rightBarButtonItem = UIBarButtonItem(
-                title: "Clear All",
+                title: Self.clearAllButtonTitle,
                 style: .plain,
                 target: self,
                 action: #selector(self.clearAllTapped)
@@ -85,6 +84,16 @@ public final class AyuDeletedMessagesViewController: UITableViewController, AyuT
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.reloadArchive()
+            }
+        }
+
+        self.localizationObserver = NotificationCenter.default.addObserver(
+            forName: AyuLocalization.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.reloadLocalization()
             }
         }
 
@@ -124,6 +133,38 @@ public final class AyuDeletedMessagesViewController: UITableViewController, AyuT
         }
     }
 
+    public func reloadLocalization() {
+        self.updateLocalizedTitle()
+        self.navigationItem.rightBarButtonItem?.title = self.dialogId != nil
+            ? AyuLocalization.string(.clear)
+            : Self.clearAllButtonTitle
+        if self.isViewLoaded {
+            self.reloadArchive()
+        }
+    }
+
+    private static var clearAllButtonTitle: String {
+        return AyuUIL10n.text(en: "Clear All", zhHans: "全部清除", ru: "Очистить всё")
+    }
+
+    private func updateLocalizedTitle() {
+        if let dialogId = self.dialogId {
+            let trimmedTitle = self.peerTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if trimmedTitle.isEmpty {
+                self.title = AyuUIL10n.format(
+                    en: "Deleted (%lld)",
+                    zhHans: "已撤回（%lld）",
+                    ru: "Удалённые (%lld)",
+                    dialogId
+                )
+            } else {
+                self.title = trimmedTitle
+            }
+        } else {
+            self.title = AyuLocalization.string(.deletedArchiveTitle)
+        }
+    }
+
     private func reloadArchive() {
         if let dialogId = self.dialogId {
             let snapshots = (try? AyuHistoryManager.shared.fetchDeletedMessages(
@@ -152,8 +193,12 @@ public final class AyuDeletedMessagesViewController: UITableViewController, AyuT
         if isEmpty {
             let label = UILabel()
             label.text = self.dialogId == nil
-                ? "No deleted messages archived yet."
-                : "No deleted messages saved for this chat."
+                ? AyuLocalization.string(.deletedArchiveEmpty)
+                : AyuUIL10n.text(
+                    en: "No deleted messages saved for this chat.",
+                    zhHans: "此聊天暂无已保存的撤回消息。",
+                    ru: "Для этого чата нет сохранённых удалённых сообщений."
+                )
             label.textAlignment = .center
             label.numberOfLines = 0
             label.font = UIFont.preferredFont(forTextStyle: .subheadline)
@@ -169,12 +214,21 @@ public final class AyuDeletedMessagesViewController: UITableViewController, AyuT
             return
         }
         let alert = UIAlertController(
-            title: "Clear Deleted Messages?",
-            message: "This removes all saved deleted messages and archived media for this chat.",
+            title: AyuUIL10n.text(
+                en: "Clear Deleted Messages?",
+                zhHans: "清除此聊天的防撤回记录？",
+                ru: "Очистить удалённые сообщения?"
+            ),
+            message: AyuUIL10n.text(
+                en: "This removes all saved deleted messages and archived media for this chat.",
+                zhHans: "此操作将移除当前聊天中所有已保存的撤回消息和归档媒体。",
+                ru: "Все сохранённые удалённые сообщения и архивные медиа этого чата будут удалены."
+            ),
             preferredStyle: .alert
         )
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Clear", style: .destructive) { [weak self] _ in
+        alert.overrideUserInterfaceStyle = self.palette.overrideUserInterfaceStyle
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.cancel), style: .cancel))
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.clear), style: .destructive) { [weak self] _ in
             guard let self = self else {
                 return
             }
@@ -185,9 +239,25 @@ public final class AyuDeletedMessagesViewController: UITableViewController, AyuT
                     includeMedia: true
                 )
                 self.reloadArchive()
-                AyuToastHelper.show(message: "Cleared Chat Archive", in: self, palette: self.palette)
+                AyuToastHelper.show(
+                    message: AyuUIL10n.text(
+                        en: "Cleared Chat Archive",
+                        zhHans: "已清除聊天归档",
+                        ru: "Архив чата очищен"
+                    ),
+                    in: self,
+                    palette: self.palette
+                )
             } catch {
-                AyuToastHelper.show(message: "Failed to Clear Archive", in: self, palette: self.palette)
+                AyuToastHelper.show(
+                    message: AyuUIL10n.text(
+                        en: "Failed to Clear Archive",
+                        zhHans: "清除归档失败",
+                        ru: "Не удалось очистить архив"
+                    ),
+                    in: self,
+                    palette: self.palette
+                )
             }
         })
         self.present(alert, animated: true)
@@ -195,12 +265,13 @@ public final class AyuDeletedMessagesViewController: UITableViewController, AyuT
 
     @objc private func clearAllTapped() {
         let alert = UIAlertController(
-            title: "Clear Entire Deleted Archive?",
-            message: "This removes all saved deleted messages, edit history, and archived media for this account.",
+            title: AyuLocalization.string(.clearSavedHistoryConfirmTitle),
+            message: AyuLocalization.string(.clearSavedHistoryConfirmMessage),
             preferredStyle: .alert
         )
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Clear All", style: .destructive) { [weak self] _ in
+        alert.overrideUserInterfaceStyle = self.palette.overrideUserInterfaceStyle
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.cancel), style: .cancel))
+        alert.addAction(UIAlertAction(title: Self.clearAllButtonTitle, style: .destructive) { [weak self] _ in
             guard let self = self else {
                 return
             }
@@ -210,9 +281,21 @@ public final class AyuDeletedMessagesViewController: UITableViewController, AyuT
                     includeMedia: true
                 )
                 self.reloadArchive()
-                AyuToastHelper.show(message: "Cleared Saved History", in: self, palette: self.palette)
+                AyuToastHelper.show(
+                    message: AyuLocalization.string(.historyCleared),
+                    in: self,
+                    palette: self.palette
+                )
             } catch {
-                AyuToastHelper.show(message: "Failed to Clear History", in: self, palette: self.palette)
+                AyuToastHelper.show(
+                    message: AyuUIL10n.text(
+                        en: "Failed to Clear History",
+                        zhHans: "清除历史记录失败",
+                        ru: "Не удалось очистить историю"
+                    ),
+                    in: self,
+                    palette: self.palette
+                )
             }
         })
         self.present(alert, animated: true)
@@ -237,9 +320,19 @@ public final class AyuDeletedMessagesViewController: UITableViewController, AyuT
             return nil
         }
         if self.dialogId == nil {
-            return "Chats with Saved Deleted Messages (\(self.dialogRows.count))"
+            return AyuUIL10n.format(
+                en: "Chats with Saved Deleted Messages (%d)",
+                zhHans: "包含防撤回记录的聊天（%d）",
+                ru: "Чаты с удалёнными сообщениями (%d)",
+                self.dialogRows.count
+            )
         }
-        return "Saved Deleted Messages (\(self.messageRows.count))"
+        return AyuUIL10n.format(
+            en: "Saved Deleted Messages (%d)",
+            zhHans: "已保存的撤回消息（%d）",
+            ru: "Сохранённые удалённые сообщения (%d)",
+            self.messageRows.count
+        )
     }
 
     public override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
@@ -247,9 +340,17 @@ public final class AyuDeletedMessagesViewController: UITableViewController, AyuT
             return nil
         }
         if self.dialogId == nil {
-            return "Select a chat to inspect its saved deleted messages. Swipe left to clear a chat."
+            return AyuUIL10n.text(
+                en: "Select a chat to inspect its saved deleted messages. Swipe left to clear a chat.",
+                zhHans: "选择一个聊天以查看已保存的撤回消息。向左滑动可清除该聊天记录。",
+                ru: "Выберите чат для просмотра удалённых сообщений. Смахните влево, чтобы очистить чат."
+            )
         }
-        return "Newest first. Tap any message to copy its text, or swipe left to remove it."
+        return AyuUIL10n.text(
+            en: "Newest first. Tap any message to copy its text, or swipe left to remove it.",
+            zhHans: "最新消息在前。点击任意消息可复制内容，向左滑动可删除。",
+            ru: "Сначала новые. Нажмите на сообщение, чтобы скопировать текст, или смахните влево для удаления."
+        )
     }
 
     public override func tableView(
@@ -262,7 +363,13 @@ public final class AyuDeletedMessagesViewController: UITableViewController, AyuT
                 for: indexPath
             )
             var content = cell.defaultContentConfiguration()
-            content.text = self.dialogId == nil ? "Clear All Saved History" : "Clear Chat Deleted Messages"
+            content.text = self.dialogId == nil
+                ? AyuLocalization.string(.clearSavedHistory)
+                : AyuUIL10n.text(
+                    en: "Clear Chat Deleted Messages",
+                    zhHans: "清除此聊天的撤回记录",
+                    ru: "Очистить удалённые этого чата"
+                )
             content.textProperties.color = self.palette.destructiveColor
             content.textProperties.alignment = .center
             content.textProperties.font = UIFont.systemFont(ofSize: 16.0, weight: .semibold)
@@ -353,7 +460,7 @@ public final class AyuDeletedMessagesViewController: UITableViewController, AyuT
             let message = self.messageRows[indexPath.row]
             AyuToastHelper.copyToClipboard(
                 message.copyText,
-                feedbackMessage: "Copied Message #\(message.messageId)",
+                feedbackMessage: AyuLocalization.format(.copiedValue, "#\(message.messageId)"),
                 in: self,
                 palette: self.palette
             )

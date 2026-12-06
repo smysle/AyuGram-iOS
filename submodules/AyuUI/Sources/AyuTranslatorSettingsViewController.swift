@@ -51,6 +51,7 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
 
     private nonisolated(unsafe) var settingsObserver: NSObjectProtocol?
     private nonisolated(unsafe) var secretObserver: NSObjectProtocol?
+    private nonisolated(unsafe) var localizationObserver: NSObjectProtocol?
     private nonisolated(unsafe) var activeConnectionTask: Task<Void, Never>?
     private nonisolated(unsafe) var activeModelsTask: Task<Void, Never>?
 
@@ -60,7 +61,7 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
         self.configuration = current
         self.presentation = AyuTranslatorSettingsPresentation.make(configuration: current)
         super.init(style: .insetGrouped)
-        self.title = "Translator Settings"
+        self.title = AyuLocalization.string(.translatorTitle)
     }
 
     @available(*, unavailable)
@@ -75,6 +76,9 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
             NotificationCenter.default.removeObserver(observer)
         }
         if let observer = self.secretObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        if let observer = self.localizationObserver {
             NotificationCenter.default.removeObserver(observer)
         }
     }
@@ -110,6 +114,16 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
             }
         }
 
+        self.localizationObserver = NotificationCenter.default.addObserver(
+            forName: AyuLocalization.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.reloadLocalization()
+            }
+        }
+
         self.applyThemePalette(self.palette)
         self.refreshState()
     }
@@ -140,6 +154,11 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
         }
     }
 
+    public func reloadLocalization() {
+        self.title = AyuLocalization.string(.translatorTitle)
+        self.refreshState()
+    }
+
     // MARK: - State & Sections
 
     private func refreshState() {
@@ -155,7 +174,11 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
         do {
             try AyuSettingsManager.shared.update(mutate)
         } catch {
-            AyuToastHelper.show(message: "Could not save translator setting", in: self, palette: self.palette)
+            AyuToastHelper.show(
+                message: AyuLocalization.string(.couldNotSaveSetting),
+                in: self,
+                palette: self.palette
+            )
         }
     }
 
@@ -204,32 +227,52 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
     public override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         switch self.activeSections[section] {
         case .provider:
-            return "Translation Provider"
+            return AyuLocalization.string(.translationProvider)
         case .deepL:
-            return "DeepL Configuration"
+            return AyuLocalization.string(.deepLSection)
         case .llm:
-            return "LLM Configuration"
+            return AyuLocalization.string(.llmSection)
         case .diagnostics:
-            return "Diagnostics & Cache"
+            return AyuLocalization.string(.translatorDiagnosticsSection)
         }
     }
 
     public override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         switch self.activeSections[section] {
         case .provider:
-            return "Choose which engine handles message translation. API keys are stored in the iOS Keychain and excluded from JSON backups."
+            return AyuLocalization.string(.sectionTranslatorFooter)
         case .deepL:
             if self.presentation.deepLMode == "deeplx" {
-                return "DeepLX connects to a custom DeepLX-compatible HTTP endpoint. API key is optional unless required by your instance."
+                return AyuUIL10n.text(
+                    en: "DeepLX connects to a custom DeepLX-compatible HTTP endpoint. API key is optional unless required by your instance.",
+                    zhHans: "DeepLX 将连接到自定义的 DeepLX 兼容 HTTP 接口。除非您的服务端要求，否则 API 密钥为可选项。",
+                    ru: "DeepLX подключается к пользовательской HTTP-конечной точке. API-ключ необязателен, если не требуется вашим сервером."
+                )
             }
-            return "Free API uses api-free.deepl.com; Pro API uses api.deepl.com. Formality applies to supported target languages."
+            return AyuUIL10n.text(
+                en: "Free API uses api-free.deepl.com; Pro API uses api.deepl.com. Formality applies to supported target languages.",
+                zhHans: "Free API 使用 api-free.deepl.com；Pro API 使用 api.deepl.com。语气风格仅对支持的目标语言生效。",
+                ru: "Free API использует api-free.deepl.com; Pro API использует api.deepl.com. Стиль речи применяется для поддерживаемых языков."
+            )
         case .llm:
             let note = self.presentation.llmApiFormat == "anthropic"
-                ? "Anthropic Messages clamps temperature values above 1.0 to 1.0."
-                : "Supports multiple comma/newline-separated API keys with automatic round-robin rotation."
+                ? AyuUIL10n.text(
+                    en: "Anthropic Messages clamps temperature values above 1.0 to 1.0.",
+                    zhHans: "Anthropic Messages 会将高于 1.0 的温度值自动限制为 1.0。",
+                    ru: "Anthropic Messages ограничивает значения температуры выше 1.0 до 1.0."
+                )
+                : AyuUIL10n.text(
+                    en: "Supports multiple comma/newline-separated API keys with automatic round-robin rotation.",
+                    zhHans: "支持以逗号或换行分隔的多个 API 密钥，并自动轮询切换。",
+                    ru: "Поддерживается несколько API-ключей через запятую или с новой строки с автоматической ротацией."
+                )
             return note
         case .diagnostics:
-            return "Test Connection translates \"Hello\" (en → zh-CN) bypassing cache. Error messages automatically redact API keys."
+            return AyuUIL10n.text(
+                en: "Test Connection translates \"Hello\" (en → zh-CN) bypassing cache. Error messages automatically redact API keys.",
+                zhHans: "连接测试将绕过缓存翻译 \"Hello\"（en → zh-CN）。报错信息会自动隐藏 API 密钥。",
+                ru: "Проверка подключения переводит «Hello» (en → zh-CN) в обход кэша. API-ключи автоматически скрываются в ошибках."
+            )
         }
     }
 
@@ -247,7 +290,7 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
                 return self.dequeueValueCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    title: "Provider",
+                    title: AyuLocalization.string(.translationProvider),
                     value: self.presentation.providerTitle,
                     showsDisclosure: true
                 )
@@ -255,8 +298,8 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
                 return self.dequeueToggleCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    title: "Keep Original After Translation",
-                    subtitle: "Keep the original message above a divider when displaying translations",
+                    title: AyuLocalization.string(.keepOriginalAfterTranslation),
+                    subtitle: AyuLocalization.string(.keepOriginalAfterTranslationSub),
                     isOn: self.presentation.keepOriginalAfterTranslation
                 ) { [weak self] isOn in
                     self?.mutateConfiguration { $0.keepOriginalAfterTranslation = isOn }
@@ -270,7 +313,7 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
                 return self.dequeueValueCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    title: "DeepL Mode",
+                    title: AyuLocalization.string(.deepLMode),
                     value: self.presentation.deepLModeTitle,
                     showsDisclosure: true
                 )
@@ -278,18 +321,18 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
                 return self.dequeueValueCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    title: "Formality",
+                    title: AyuLocalization.string(.deepLFormality),
                     value: self.presentation.deepLFormalityTitle,
                     showsDisclosure: true
                 )
             case .customApiUrl:
                 let display = self.presentation.deepLxCustomApi.isEmpty
-                    ? "Not set"
+                    ? AyuLocalization.string(.secretNotSet)
                     : self.presentation.deepLxCustomApi
                 return self.dequeueValueCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    title: "DeepLX Custom API URL",
+                    title: AyuLocalization.string(.deepLxCustomApi),
                     value: display,
                     showsDisclosure: true
                 )
@@ -297,8 +340,12 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
                 return self.dequeueValueCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    title: "DeepL API Key",
-                    subtitle: "Stored securely in Keychain",
+                    title: AyuLocalization.string(.deepLApiKey),
+                    subtitle: AyuUIL10n.text(
+                        en: "Stored securely in Keychain",
+                        zhHans: "安全保存在系统钥匙串中",
+                        ru: "Безопасно хранится в Связке ключей"
+                    ),
                     value: self.presentation.deepLApiKeyStatus,
                     showsDisclosure: true
                 )
@@ -313,29 +360,29 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
                 return self.dequeueValueCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    title: "API Format",
+                    title: AyuLocalization.string(.llmApiFormat),
                     value: self.presentation.llmApiFormatTitle,
                     showsDisclosure: true
                 )
             case .apiBaseUrl:
                 let display = self.presentation.llmApiUrl.isEmpty
-                    ? "Not set"
+                    ? AyuLocalization.string(.secretNotSet)
                     : self.presentation.llmApiUrl
                 return self.dequeueValueCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    title: "API Base URL",
+                    title: AyuLocalization.string(.llmApiUrl),
                     value: display,
                     showsDisclosure: true
                 )
             case .model:
                 let display = self.presentation.llmModel.isEmpty
-                    ? "Not set"
+                    ? AyuLocalization.string(.secretNotSet)
                     : self.presentation.llmModel
                 return self.dequeueValueCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    title: "Model",
+                    title: AyuLocalization.string(.llmModel),
                     value: display,
                     showsDisclosure: true
                 )
@@ -343,19 +390,29 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
                 return self.dequeueActionCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    title: self.isFetchingModels ? "Fetching Available Models..." : "Fetch Available Models",
+                    title: self.isFetchingModels
+                        ? AyuUIL10n.text(
+                            en: "Fetching Available Models…",
+                            zhHans: "正在拉取模型列表…",
+                            ru: "Загрузка списка моделей…"
+                        )
+                        : AyuLocalization.string(.llmFetchModels),
                     isDestructive: false,
                     isLoading: self.isFetchingModels,
                     isEnabled: !self.isFetchingModels
                 )
             case .temperature:
                 let subtitle = self.presentation.llmApiFormat == "anthropic"
-                    ? "Range 0.0–2.0 (Anthropic clamps > 1.0 to 1.0)"
-                    : "Range 0.0–2.0"
+                    ? AyuUIL10n.text(
+                        en: "Range 0.0–2.0 (Anthropic clamps > 1.0 to 1.0)",
+                        zhHans: "范围 0.0–2.0（Anthropic 会将 > 1.0 限制为 1.0）",
+                        ru: "Диапазон 0.0–2.0 (Anthropic ограничивает > 1.0 до 1.0)"
+                    )
+                    : AyuUIL10n.text(en: "Range 0.0–2.0", zhHans: "范围 0.0–2.0", ru: "Диапазон 0.0–2.0")
                 return self.dequeueValueCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    title: "Temperature",
+                    title: AyuLocalization.string(.llmTemperature),
                     subtitle: subtitle,
                     value: self.presentation.llmTemperatureText,
                     showsDisclosure: true
@@ -364,7 +421,7 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
                 return self.dequeueValueCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    title: "System Prompt",
+                    title: AyuLocalization.string(.llmSystemPrompt),
                     value: self.presentation.llmSystemPromptPreview,
                     showsDisclosure: true
                 )
@@ -372,8 +429,8 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
                 return self.dequeueToggleCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    title: "Include Conversation Context (Up to 5 Messages)",
-                    subtitle: "Send recent chat messages as untrusted context for better accuracy",
+                    title: AyuLocalization.string(.llmUseContext),
+                    subtitle: AyuLocalization.string(.llmUseContextSub),
                     isOn: self.presentation.llmUseContext
                 ) { [weak self] isOn in
                     self?.mutateConfiguration { $0.llmUseContext = isOn }
@@ -382,8 +439,12 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
                 return self.dequeueValueCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    title: "LLM API Keys",
-                    subtitle: "Comma or newline separated; stored in Keychain",
+                    title: AyuLocalization.string(.llmApiKeys),
+                    subtitle: AyuUIL10n.text(
+                        en: "Comma or newline separated; stored in Keychain",
+                        zhHans: "以逗号或换行分隔，安全保存于钥匙串",
+                        ru: "Через запятую или с новой строки; хранятся в Связке ключей"
+                    ),
                     value: self.presentation.llmApiKeysStatus,
                     showsDisclosure: true
                 )
@@ -398,16 +459,17 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
                 return self.dequeueActionCell(
                     tableView: tableView,
                     indexPath: indexPath,
-                    title: self.isTestingConnection ? "Testing..." : "Test Connection",
+                    title: self.isTestingConnection
+                        ? AyuLocalization.string(.translatorTesting)
+                        : AyuLocalization.string(.translatorTestConnection),
                     isDestructive: false,
                     isLoading: self.isTestingConnection,
                     isEnabled: !self.isTestingConnection
                 )
             case .clearCache:
                 let count = AyuTranslator.shared.cacheCount
-                let title = count > 0
-                    ? "Clear Translation Cache (\(count))"
-                    : "Clear Translation Cache"
+                let baseTitle = AyuLocalization.string(.translatorClearCache)
+                let title = count > 0 ? "\(baseTitle) (\(count))" : baseTitle
                 return self.dequeueActionCell(
                     tableView: tableView,
                     indexPath: indexPath,
@@ -440,8 +502,12 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
                 self.presentDeepLFormalityPicker(sourceIndexPath: indexPath)
             case .customApiUrl:
                 self.presentTextEditorAlert(
-                    title: "DeepLX Custom API URL",
-                    message: "Enter your full DeepLX endpoint URL (http:// or https://).",
+                    title: AyuLocalization.string(.deepLxCustomApi),
+                    message: AyuUIL10n.text(
+                        en: "Enter your full DeepLX endpoint URL (http:// or https://).",
+                        zhHans: "输入完整的 DeepLX 接口地址（http:// 或 https://）。",
+                        ru: "Введите полный URL конечной точки DeepLX (http:// или https://)."
+                    ),
                     currentValue: self.configuration.deepLxCustomApi,
                     placeholder: "https://your-deeplx.example/translate",
                     keyboardType: .URL
@@ -461,8 +527,12 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
                 self.presentLlmApiFormatPicker(sourceIndexPath: indexPath)
             case .apiBaseUrl:
                 self.presentTextEditorAlert(
-                    title: "LLM API Base URL",
-                    message: "Enter the base URL for your OpenAI-compatible, Anthropic, or custom endpoint.",
+                    title: AyuLocalization.string(.llmApiUrl),
+                    message: AyuUIL10n.text(
+                        en: "Enter the base URL for your OpenAI-compatible, Anthropic, or custom endpoint.",
+                        zhHans: "输入 OpenAI 兼容、Anthropic 或自定义端点的基础 URL。",
+                        ru: "Введите базовый URL для OpenAI-совместимого, Anthropic или своего сервера."
+                    ),
                     currentValue: self.configuration.llmApiUrl,
                     placeholder: AyuTranslatorLabels.defaultOpenAiBaseUrl,
                     keyboardType: .URL
@@ -471,8 +541,12 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
                 }
             case .model:
                 self.presentTextEditorAlert(
-                    title: "LLM Model",
-                    message: "Enter the model identifier (e.g. gpt-4.1-mini or claude-3-5-haiku-latest).",
+                    title: AyuLocalization.string(.llmModel),
+                    message: AyuUIL10n.text(
+                        en: "Enter the model identifier (e.g. gpt-4.1-mini or claude-3-5-haiku-latest).",
+                        zhHans: "输入模型标识（例如 gpt-4.1-mini 或 claude-3-5-haiku-latest）。",
+                        ru: "Введите идентификатор модели (например, gpt-4.1-mini или claude-3-5-haiku-latest)."
+                    ),
                     currentValue: self.configuration.llmModel,
                     placeholder: "gpt-4.1-mini",
                     keyboardType: .asciiCapable
@@ -501,7 +575,11 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
             case .clearCache:
                 AyuTranslator.shared.clearCache()
                 self.refreshState()
-                AyuToastHelper.show(message: "Translation Cache Cleared", in: self, palette: self.palette)
+                AyuToastHelper.show(
+                    message: AyuLocalization.string(.translatorCacheCleared),
+                    in: self,
+                    palette: self.palette
+                )
             }
         }
     }
@@ -510,8 +588,12 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
 
     private func presentProviderPicker(sourceIndexPath: IndexPath) {
         let sheet = UIAlertController(
-            title: "Translation Provider",
-            message: "Select the backend used to translate messages.",
+            title: AyuLocalization.string(.translationProvider),
+            message: AyuUIL10n.text(
+                en: "Select the backend used to translate messages.",
+                zhHans: "选择用于翻译消息的后端引擎。",
+                ru: "Выберите движок для перевода сообщений."
+            ),
             preferredStyle: .actionSheet
         )
         sheet.overrideUserInterfaceStyle = self.palette.overrideUserInterfaceStyle
@@ -524,7 +606,7 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
                 self?.mutateConfiguration { $0.translationProvider = provider.rawValue }
             })
         }
-        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        sheet.addAction(UIAlertAction(title: AyuLocalization.string(.cancel), style: .cancel))
         AyuM2PresentationHelper.configurePopover(
             for: sheet,
             in: self,
@@ -536,8 +618,12 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
 
     private func presentDeepLModePicker(sourceIndexPath: IndexPath) {
         let sheet = UIAlertController(
-            title: "DeepL Mode",
-            message: "Choose between DeepL Free API, Pro API, or a custom DeepLX endpoint.",
+            title: AyuLocalization.string(.deepLMode),
+            message: AyuUIL10n.text(
+                en: "Choose between DeepL Free API, Pro API, or a custom DeepLX endpoint.",
+                zhHans: "选择 DeepL Free API、Pro API 或自定义 DeepLX 端点。",
+                ru: "Выберите DeepL Free API, Pro API или пользовательскую точку DeepLX."
+            ),
             preferredStyle: .actionSheet
         )
         sheet.overrideUserInterfaceStyle = self.palette.overrideUserInterfaceStyle
@@ -550,7 +636,7 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
                 self?.mutateConfiguration { $0.deepLMode = mode }
             })
         }
-        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        sheet.addAction(UIAlertAction(title: AyuLocalization.string(.cancel), style: .cancel))
         AyuM2PresentationHelper.configurePopover(
             for: sheet,
             in: self,
@@ -562,8 +648,12 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
 
     private func presentDeepLFormalityPicker(sourceIndexPath: IndexPath) {
         let sheet = UIAlertController(
-            title: "DeepL Formality",
-            message: "Choose tone formality for supported target languages.",
+            title: AyuLocalization.string(.deepLFormality),
+            message: AyuUIL10n.text(
+                en: "Choose tone formality for supported target languages.",
+                zhHans: "为支持的目标语言选择译文语气风格。",
+                ru: "Выберите стиль речи для поддерживаемых языков перевода."
+            ),
             preferredStyle: .actionSheet
         )
         sheet.overrideUserInterfaceStyle = self.palette.overrideUserInterfaceStyle
@@ -576,7 +666,7 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
                 self?.mutateConfiguration { $0.deepLFormality = formality }
             })
         }
-        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        sheet.addAction(UIAlertAction(title: AyuLocalization.string(.cancel), style: .cancel))
         AyuM2PresentationHelper.configurePopover(
             for: sheet,
             in: self,
@@ -588,8 +678,12 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
 
     private func presentLlmApiFormatPicker(sourceIndexPath: IndexPath) {
         let sheet = UIAlertController(
-            title: "LLM API Format",
-            message: "Select the request schema expected by your LLM endpoint.",
+            title: AyuLocalization.string(.llmApiFormat),
+            message: AyuUIL10n.text(
+                en: "Select the request schema expected by your LLM endpoint.",
+                zhHans: "选择您的 LLM 接口所需的请求协议格式。",
+                ru: "Выберите формат запросов для вашей конечной точки LLM."
+            ),
             preferredStyle: .actionSheet
         )
         sheet.overrideUserInterfaceStyle = self.palette.overrideUserInterfaceStyle
@@ -614,14 +708,19 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
                 }
                 if let suggestedUrl = suggestedUrl {
                     AyuToastHelper.show(
-                        message: "Updated Base URL to \(suggestedUrl)",
+                        message: AyuUIL10n.format(
+                            en: "Updated Base URL to %@",
+                            zhHans: "已更新基础地址为 %@",
+                            ru: "Базовый URL обновлён: %@",
+                            suggestedUrl
+                        ),
                         in: self,
                         palette: self.palette
                     )
                 }
             })
         }
-        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        sheet.addAction(UIAlertAction(title: AyuLocalization.string(.cancel), style: .cancel))
         AyuM2PresentationHelper.configurePopover(
             for: sheet,
             in: self,
@@ -649,8 +748,8 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
             textField.autocapitalizationType = .none
             textField.clearButtonMode = .whileEditing
         }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Save", style: .default) { [weak alert] _ in
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.cancel), style: .cancel))
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.save), style: .default) { [weak alert] _ in
             let text = (alert?.textFields?.first?.text ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             onSave(text)
@@ -660,9 +759,21 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
 
     private func presentTemperatureEditor() {
         let message = self.configuration.llmApiFormat == "anthropic"
-            ? "Enter a temperature between 0.0 and 2.0. Note: Anthropic Messages clamps values above 1.0 to 1.0."
-            : "Enter a temperature between 0.0 and 2.0 (default 0.3)."
-        let alert = UIAlertController(title: "Temperature", message: message, preferredStyle: .alert)
+            ? AyuUIL10n.text(
+                en: "Enter a temperature between 0.0 and 2.0. Note: Anthropic Messages clamps values above 1.0 to 1.0.",
+                zhHans: "请输入 0.0 到 2.0 之间的温度值。注意：Anthropic Messages 会将大于 1.0 的值限制为 1.0。",
+                ru: "Введите температуру от 0.0 до 2.0. Примечание: Anthropic Messages ограничивает значения выше 1.0 до 1.0."
+            )
+            : AyuUIL10n.text(
+                en: "Enter a temperature between 0.0 and 2.0 (default 0.3).",
+                zhHans: "请输入 0.0 到 2.0 之间的温度值（默认 0.3）。",
+                ru: "Введите температуру от 0.0 до 2.0 (по умолчанию 0.3)."
+            )
+        let alert = UIAlertController(
+            title: AyuLocalization.string(.llmTemperature),
+            message: message,
+            preferredStyle: .alert
+        )
         alert.overrideUserInterfaceStyle = self.palette.overrideUserInterfaceStyle
         alert.addTextField { textField in
             textField.text = self.presentation.llmTemperatureText
@@ -670,8 +781,8 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
             textField.keyboardType = .decimalPad
             textField.clearButtonMode = .whileEditing
         }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Save", style: .default) { [weak self, weak alert] _ in
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.cancel), style: .cancel))
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.save), style: .default) { [weak self, weak alert] _ in
             guard let self = self else {
                 return
             }
@@ -680,7 +791,11 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
                 .replacingOccurrences(of: ",", with: ".")
             guard let parsed = Double(raw), parsed.isFinite, parsed >= 0.0, parsed <= 2.0 else {
                 AyuToastHelper.show(
-                    message: "Temperature must be between 0.0 and 2.0",
+                    message: AyuUIL10n.text(
+                        en: "Temperature must be between 0.0 and 2.0",
+                        zhHans: "温度值必须介于 0.0 和 2.0 之间",
+                        ru: "Температура должна быть от 0.0 до 2.0"
+                    ),
                     in: self,
                     palette: self.palette
                 )
@@ -693,8 +808,12 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
 
     private func presentSystemPromptEditor() {
         let editor = AyuM2RawTextEditorViewController(
-            title: "LLM System Prompt",
-            headerText: "Optional custom translation instructions appended inside <USER_INSTRUCTIONS>. Leave empty to use the built-in translator rules.",
+            title: AyuLocalization.string(.llmSystemPrompt),
+            headerText: AyuUIL10n.text(
+                en: "Optional custom translation instructions appended inside <USER_INSTRUCTIONS>. Leave empty to use the built-in translator rules.",
+                zhHans: "可选的自定义翻译指令（附加于 <USER_INSTRUCTIONS> 中）。留空则使用内置默认翻译规则。",
+                ru: "Дополнительные инструкции перевода (внутри <USER_INSTRUCTIONS>). Оставьте пустым для стандартных правил."
+            ),
             initialText: self.configuration.llmSystemPrompt,
             defaultText: "",
             isMonospaced: false,
@@ -710,48 +829,82 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
     private func presentDeepLApiKeyAlert() {
         let status = self.presentation.deepLApiKeyStatus
         let alert = UIAlertController(
-            title: "DeepL API Key",
-            message: "Current status: \(status).\nEnter a new API key to replace the stored credential, or clear it.",
+            title: AyuLocalization.string(.deepLApiKey),
+            message: AyuUIL10n.format(
+                en: "Current status: %@.\nEnter a new API key to replace the stored credential, or clear it.",
+                zhHans: "当前状态：%@。\n输入新的 API 密钥以替换已保存的凭据，或点击清除。",
+                ru: "Текущий статус: %@.\nВведите новый API-ключ для замены или очистите сохранённый.",
+                status
+            ),
             preferredStyle: .alert
         )
         alert.overrideUserInterfaceStyle = self.palette.overrideUserInterfaceStyle
         alert.addTextField { textField in
-            textField.placeholder = "Enter DeepL API key"
+            textField.placeholder = AyuLocalization.string(.deepLApiKey)
             textField.isSecureTextEntry = true
             textField.autocorrectionType = .no
             textField.autocapitalizationType = .none
             textField.clearButtonMode = .whileEditing
         }
-        alert.addAction(UIAlertAction(title: "Save", style: .default) { [weak self, weak alert] _ in
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.save), style: .default) { [weak self, weak alert] _ in
             guard let self = self else {
                 return
             }
             let raw = alert?.textFields?.first?.text
             guard let sanitized = AyuSecretManager.sanitizeDeepLApiKey(raw) else {
-                AyuToastHelper.show(message: "API key is empty", in: self, palette: self.palette)
+                AyuToastHelper.show(
+                    message: AyuUIL10n.text(
+                        en: "API key is empty",
+                        zhHans: "API 密钥为空",
+                        ru: "API-ключ пуст"
+                    ),
+                    in: self,
+                    palette: self.palette
+                )
                 return
             }
             AyuSecretManager.shared.set(sanitized, forKey: .deepLApiKey)
             self.refreshState()
-            AyuToastHelper.show(message: "DeepL API Key Saved", in: self, palette: self.palette)
+            AyuToastHelper.show(
+                message: AyuUIL10n.text(
+                    en: "DeepL API key saved",
+                    zhHans: "已保存 DeepL API 密钥",
+                    ru: "API-ключ DeepL сохранён"
+                ),
+                in: self,
+                palette: self.palette
+            )
         })
-        alert.addAction(UIAlertAction(title: "Clear Key", style: .destructive) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.clear), style: .destructive) { [weak self] _ in
             guard let self = self else {
                 return
             }
             AyuSecretManager.shared.removeValue(forKey: .deepLApiKey)
             self.refreshState()
-            AyuToastHelper.show(message: "DeepL API Key Cleared", in: self, palette: self.palette)
+            AyuToastHelper.show(
+                message: AyuUIL10n.text(
+                    en: "DeepL API key cleared",
+                    zhHans: "已清除 DeepL API 密钥",
+                    ru: "API-ключ DeepL очищен"
+                ),
+                in: self,
+                palette: self.palette
+            )
         })
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.cancel), style: .cancel))
         self.present(alert, animated: true)
     }
 
     private func presentLlmApiKeysAlert() {
         let status = self.presentation.llmApiKeysStatus
         let alert = UIAlertController(
-            title: "LLM API Keys",
-            message: "Current status: \(status).\nEnter one or more comma-separated API keys (or paste a newline-separated list from clipboard) for automatic round-robin rotation.",
+            title: AyuLocalization.string(.llmApiKeys),
+            message: AyuUIL10n.format(
+                en: "Current status: %@.\nEnter one or more comma-separated API keys (or paste a newline-separated list from clipboard) for automatic round-robin rotation.",
+                zhHans: "当前状态：%@。\n输入一个或多个逗号分隔的 API 密钥（或从剪贴板粘贴换行分隔列表），将自动轮询使用。",
+                ru: "Текущий статус: %@.\nВведите один или несколько API-ключей через запятую (или вставьте список из буфера обмена) для ротации.",
+                status
+            ),
             preferredStyle: .alert
         )
         alert.overrideUserInterfaceStyle = self.palette.overrideUserInterfaceStyle
@@ -762,42 +915,72 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
             textField.autocapitalizationType = .none
             textField.clearButtonMode = .whileEditing
         }
-        alert.addAction(UIAlertAction(title: "Save Keys", style: .default) { [weak self, weak alert] _ in
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.save), style: .default) { [weak self, weak alert] _ in
             guard let self = self else {
                 return
             }
             let raw = alert?.textFields?.first?.text
             self.saveLlmApiKeysRaw(raw)
         })
-        alert.addAction(UIAlertAction(title: "Paste from Clipboard", style: .default) { [weak self] _ in
-            guard let self = self else {
-                return
+        alert.addAction(
+            UIAlertAction(
+                title: AyuUIL10n.text(
+                    en: "Paste from Clipboard",
+                    zhHans: "从剪贴板粘贴",
+                    ru: "Вставить из буфера"
+                ),
+                style: .default
+            ) { [weak self] _ in
+                guard let self = self else {
+                    return
+                }
+                let raw = UIPasteboard.general.string
+                self.saveLlmApiKeysRaw(raw)
             }
-            let raw = UIPasteboard.general.string
-            self.saveLlmApiKeysRaw(raw)
-        })
-        alert.addAction(UIAlertAction(title: "Clear All Keys", style: .destructive) { [weak self] _ in
+        )
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.clear), style: .destructive) { [weak self] _ in
             guard let self = self else {
                 return
             }
             AyuSecretManager.shared.removeValue(forKey: .llmApiKeys)
             self.refreshState()
-            AyuToastHelper.show(message: "LLM API Keys Cleared", in: self, palette: self.palette)
+            AyuToastHelper.show(
+                message: AyuUIL10n.text(
+                    en: "LLM API keys cleared",
+                    zhHans: "已清除 LLM API 密钥",
+                    ru: "API-ключи LLM очищены"
+                ),
+                in: self,
+                palette: self.palette
+            )
         })
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.cancel), style: .cancel))
         self.present(alert, animated: true)
     }
 
     private func saveLlmApiKeysRaw(_ raw: String?) {
         let parsed = AyuSecretManager.parseLlmApiKeys(raw)
         guard !parsed.isEmpty else {
-            AyuToastHelper.show(message: "No valid API keys provided", in: self, palette: self.palette)
+            AyuToastHelper.show(
+                message: AyuUIL10n.text(
+                    en: "No valid API keys provided",
+                    zhHans: "未提供有效的 API 密钥",
+                    ru: "Не указаны корректные API-ключи"
+                ),
+                in: self,
+                palette: self.palette
+            )
             return
         }
         let normalized = parsed.joined(separator: "\n")
         AyuSecretManager.shared.set(normalized, forKey: .llmApiKeys)
         self.refreshState()
-        let label = parsed.count == 1 ? "Saved 1 LLM API Key" : "Saved \(parsed.count) LLM API Keys"
+        let label = AyuUIL10n.format(
+            en: parsed.count == 1 ? "Saved 1 LLM API key" : "Saved %d LLM API keys",
+            zhHans: "已保存 %d 个 LLM API 密钥",
+            ru: "Сохранено ключей LLM: %d",
+            parsed.count
+        )
         AyuToastHelper.show(message: label, in: self, palette: self.palette)
     }
 
@@ -829,12 +1012,12 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
                 self.tableView.reloadData()
                 let message = Self.redactedErrorMessage(for: error)
                 let alert = UIAlertController(
-                    title: "Could Not Fetch Models",
+                    title: AyuLocalization.string(.error),
                     message: message,
                     preferredStyle: .alert
                 )
                 alert.overrideUserInterfaceStyle = self.palette.overrideUserInterfaceStyle
-                alert.addAction(UIAlertAction(title: "OK", style: .default))
+                alert.addAction(UIAlertAction(title: AyuLocalization.string(.ok), style: .default))
                 self.present(alert, animated: true)
             }
         }
@@ -842,7 +1025,15 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
 
     private func presentFetchedModelsPicker(models: [String]) {
         guard !models.isEmpty else {
-            AyuToastHelper.show(message: "No models returned by endpoint", in: self, palette: self.palette)
+            AyuToastHelper.show(
+                message: AyuUIL10n.text(
+                    en: "No models returned by endpoint",
+                    zhHans: "接口未返回可用模型",
+                    ru: "Сервер не вернул список моделей"
+                ),
+                in: self,
+                palette: self.palette
+            )
             return
         }
 
@@ -877,14 +1068,18 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
                 self.tableView.reloadData()
 
                 let alert = UIAlertController(
-                    title: "Connection Successful",
+                    title: AyuLocalization.string(.success),
                     message: "\"Hello\" → \"\(preview)\"",
                     preferredStyle: .alert
                 )
                 alert.overrideUserInterfaceStyle = self.palette.overrideUserInterfaceStyle
-                alert.addAction(UIAlertAction(title: "OK", style: .default))
+                alert.addAction(UIAlertAction(title: AyuLocalization.string(.ok), style: .default))
                 self.present(alert, animated: true)
-                AyuToastHelper.show(message: "Translator Connected", in: self, palette: self.palette)
+                AyuToastHelper.show(
+                    message: AyuLocalization.string(.success),
+                    in: self,
+                    palette: self.palette
+                )
             } catch {
                 guard let self = self, !Task.isCancelled else {
                     return
@@ -894,12 +1089,12 @@ public final class AyuTranslatorSettingsViewController: UITableViewController, A
 
                 let message = Self.redactedErrorMessage(for: error)
                 let alert = UIAlertController(
-                    title: "Connection Failed",
+                    title: AyuLocalization.string(.error),
                     message: message,
                     preferredStyle: .alert
                 )
                 alert.overrideUserInterfaceStyle = self.palette.overrideUserInterfaceStyle
-                alert.addAction(UIAlertAction(title: "OK", style: .default))
+                alert.addAction(UIAlertAction(title: AyuLocalization.string(.ok), style: .default))
                 self.present(alert, animated: true)
             }
         }
@@ -1007,6 +1202,7 @@ private final class AyuModelPickerViewController: UITableViewController, UISearc
     private let onSelect: (String) -> Void
     private var palette: AyuThemePalette
     private let searchController = UISearchController(searchResultsController: nil)
+    private nonisolated(unsafe) var localizationObserver: NSObjectProtocol?
 
     init(
         models: [String],
@@ -1020,7 +1216,7 @@ private final class AyuModelPickerViewController: UITableViewController, UISearc
         self.palette = palette
         self.onSelect = onSelect
         super.init(style: .insetGrouped)
-        self.title = "Select Model (\(models.count))"
+        self.updateLocalizedChrome()
     }
 
     @available(*, unavailable)
@@ -1028,22 +1224,43 @@ private final class AyuModelPickerViewController: UITableViewController, UISearc
         fatalError("init(coder:) has not been implemented")
     }
 
+    deinit {
+        if let observer = self.localizationObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
 
         self.tableView.register(UITableViewCell.self, forCellReuseIdentifier: Self.cellId)
         self.navigationItem.leftBarButtonItem = UIBarButtonItem(
-            barButtonSystemItem: .cancel,
+            title: AyuLocalization.string(.cancel),
+            style: .plain,
             target: self,
             action: #selector(self.cancelTapped)
         )
 
         self.searchController.searchResultsUpdater = self
         self.searchController.obscuresBackgroundDuringPresentation = false
-        self.searchController.searchBar.placeholder = "Filter models"
+        self.searchController.searchBar.placeholder = AyuUIL10n.text(
+            en: "Filter models",
+            zhHans: "搜索模型",
+            ru: "Поиск моделей"
+        )
         self.navigationItem.searchController = self.searchController
         self.navigationItem.hidesSearchBarWhenScrolling = false
         self.definesPresentationContext = true
+
+        self.localizationObserver = NotificationCenter.default.addObserver(
+            forName: AyuLocalization.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.reloadLocalization()
+            }
+        }
 
         self.applyThemePalette(self.palette)
     }
@@ -1058,6 +1275,23 @@ private final class AyuModelPickerViewController: UITableViewController, UISearc
         if self.isViewLoaded {
             self.tableView.reloadData()
         }
+    }
+
+    func reloadLocalization() {
+        self.updateLocalizedChrome()
+        self.navigationItem.leftBarButtonItem?.title = AyuLocalization.string(.cancel)
+        self.searchController.searchBar.placeholder = AyuUIL10n.text(
+            en: "Filter models",
+            zhHans: "搜索模型",
+            ru: "Поиск моделей"
+        )
+        if self.isViewLoaded {
+            self.tableView.reloadData()
+        }
+    }
+
+    private func updateLocalizedChrome() {
+        self.title = "\(AyuLocalization.string(.llmModel)) (\(self.allModels.count))"
     }
 
     @objc private func cancelTapped() {

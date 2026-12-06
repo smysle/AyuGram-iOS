@@ -7,12 +7,17 @@ import Foundation
 /// Safe API key masking helpers ensuring raw credentials are never rendered in UI labels,
 /// alerts, or toast messages.
 public enum AyuSecretMasker {
-    public static let notSetText = "Not set"
-    public static let configuredText = "Configured"
+    public static var notSetText: String {
+        return AyuLocalization.string(.secretNotSet)
+    }
+
+    public static var configuredText: String {
+        return AyuLocalization.string(.secretConfigured)
+    }
 
     /// Masks a single API key safely for UI display.
-    /// - Empty / `nil` -> `"Not set"`
-    /// - Shorter than 8 characters -> `"Configured"` (never reveals characters)
+    /// - Empty / `nil` -> localized `"Not set"`
+    /// - Shorter than 8 characters -> localized `"Configured"` (never reveals characters)
     /// - 8...11 characters -> `"••••<last4>"`
     /// - 12+ characters -> `"<first3>•••<last4>"`
     public static func maskSingleKey(_ raw: String?) -> String {
@@ -33,14 +38,16 @@ public enum AyuSecretMasker {
 
     /// Formats a safe summary for a single DeepL key row (e.g., `"Configured (••••1234)"` / `"Not set"`).
     public static func maskDeepLKeyStatus(_ raw: String?) -> String {
+        let notSet = Self.notSetText
+        let configured = Self.configuredText
         let masked = Self.maskSingleKey(raw)
-        if masked == Self.notSetText {
-            return Self.notSetText
+        if masked == notSet {
+            return notSet
         }
-        if masked == Self.configuredText {
-            return Self.configuredText
+        if masked == configured {
+            return configured
         }
-        return "\(Self.configuredText) (\(masked))"
+        return AyuLocalization.format(.secretConfiguredMasked, masked)
     }
 
     /// Formats a safe summary for comma/newline-delimited LLM API keys.
@@ -62,13 +69,18 @@ public enum AyuSecretMasker {
             return Self.notSetText
         }
         if unique.count == 1 {
+            let configured = Self.configuredText
             let masked = Self.maskSingleKey(unique[0])
-            if masked == Self.configuredText {
-                return "\(Self.configuredText) (1 key)"
+            if masked == configured {
+                return AyuUIL10n.text(
+                    en: "Configured (1 key)",
+                    zhHans: AyuLocalization.format(.secretConfiguredCount, language: .zhHans, 1),
+                    ru: "Настроено (1 ключ)"
+                )
             }
-            return "\(Self.configuredText) (\(masked))"
+            return AyuLocalization.format(.secretConfiguredMasked, masked)
         }
-        return "\(Self.configuredText) (\(unique.count) keys)"
+        return AyuLocalization.format(.secretConfiguredCount, unique.count)
     }
 }
 
@@ -185,15 +197,15 @@ public enum AyuFilterLiveTestResult: Equatable, Sendable {
     public var statusText: String {
         switch self {
         case let .invalidPattern(message):
-            return "Invalid regex: \(message)"
+            return AyuLocalization.format(.filtersInvalidRegex, message)
         case let .matched(willHide):
             return willHide
-                ? "Matched — message will be hidden"
-                : "Matched — message will be kept (Reversed)"
+                ? AyuLocalization.string(.filtersTestMatchesHide)
+                : AyuLocalization.string(.filtersTestMatchesAllow)
         case let .notMatched(willHide):
             return willHide
-                ? "No match — message will be hidden (Reversed)"
-                : "No match — message will be kept"
+                ? AyuLocalization.string(.filtersTestNoMatchHide)
+                : AyuLocalization.string(.filtersTestNoMatchAllow)
         }
     }
 }
@@ -209,9 +221,25 @@ public enum AyuFilterPresentationBuilder {
         let enabledCount = filters.filter { $0.enabled }.count
         let shadowBanCount = configuration.shadowBanIds.count
 
-        let activeBadge = "\(enabledCount) active"
-        let shadowBadge = shadowBanCount == 1 ? "1 peer" : "\(shadowBanCount) peers"
-        let detail = "\(globalCount) global • \(dialogCount) per-chat • \(enabledCount) enabled"
+        let activeBadge = AyuLocalization.format(.filtersCountActive, enabledCount)
+        let shadowBadge: String
+        if shadowBanCount == 1 {
+            shadowBadge = AyuUIL10n.text(
+                en: "1 peer",
+                zhHans: AyuLocalization.format(.shadowBanCountPeers, language: .zhHans, 1),
+                ru: "1 объект"
+            )
+        } else {
+            shadowBadge = AyuLocalization.format(.shadowBanCountPeers, shadowBanCount)
+        }
+        let detail = AyuUIL10n.format(
+            en: "%d global • %d per-chat • %d enabled",
+            zhHans: "%d 条全局 • %d 条按聊天 • %d 条已启用",
+            ru: "%d глобальн. • %d по чатам • %d включено",
+            globalCount,
+            dialogCount,
+            enabledCount
+        )
 
         return AyuFilterSummaryPresentation(
             totalFilterCount: filters.count,
@@ -237,25 +265,36 @@ public enum AyuFilterPresentationBuilder {
                !title.isEmpty {
                 scopeLabel = "\(title) (\(dialogId))"
             } else {
-                scopeLabel = "Chat \(dialogId)"
+                scopeLabel = AyuUIL10n.format(
+                    en: "Chat %lld",
+                    zhHans: "聊天 %lld",
+                    ru: "Чат %lld",
+                    dialogId
+                )
             }
         } else {
-            scopeLabel = "Global"
+            scopeLabel = AyuLocalization.string(.filtersScopeGlobal)
         }
 
         let isExcluded = filter.dialogId == nil && excludedFilterIds.contains(filter.id)
 
         var flagParts: [String] = [
-            filter.caseInsensitive ? "Case-insensitive" : "Case-sensitive",
+            filter.caseInsensitive
+                ? AyuUIL10n.text(
+                    en: "Case-insensitive",
+                    zhHans: AyuLocalization.string(.filtersCaseInsensitive, language: .zhHans),
+                    ru: AyuLocalization.string(.filtersCaseInsensitive, language: .ru)
+                )
+                : AyuUIL10n.text(en: "Case-sensitive", zhHans: "区分大小写", ru: "С учётом регистра"),
         ]
         if filter.reversed {
-            flagParts.append("Reversed")
+            flagParts.append(AyuUIL10n.text(en: "Reversed", zhHans: "反转", ru: "Инверсия"))
         }
         if !filter.enabled {
-            flagParts.append("Disabled")
+            flagParts.append(AyuLocalization.string(.disabled))
         }
         if isExcluded {
-            flagParts.append("Excluded")
+            flagParts.append(AyuUIL10n.text(en: "Excluded", zhHans: "已排除", ru: "Исключён"))
         }
 
         return AyuFilterRowPresentation(
@@ -287,7 +326,9 @@ public enum AyuFilterPresentationBuilder {
     }
 
     public static func shadowBanPeerKind(for dialogId: Int64) -> String {
-        return dialogId >= 0 ? "User" : "Channel"
+        return dialogId >= 0
+            ? AyuLocalization.string(.shadowBanUser)
+            : AyuLocalization.string(.shadowBanChannel)
     }
 
     public static func buildShadowBanRows(ids: [Int64]) -> [AyuShadowBanRowPresentation] {
@@ -362,17 +403,17 @@ public enum AyuTranslatorLabels {
     public static func providerTitle(_ provider: AyuTranslationProvider) -> String {
         switch provider {
         case .telegram:
-            return "Telegram (Default)"
+            return AyuLocalization.string(.providerTelegram)
         case .google:
-            return "Google Translate"
+            return AyuLocalization.string(.providerGoogle)
         case .yandex:
-            return "Yandex Translate"
+            return AyuLocalization.string(.providerYandex)
         case .native:
-            return "Apple Translate (Native)"
+            return AyuLocalization.string(.providerNative)
         case .deepl:
-            return "DeepL"
+            return AyuLocalization.string(.providerDeepL)
         case .llm:
-            return "LLM (AI)"
+            return AyuLocalization.string(.providerLlm)
         }
     }
 
@@ -383,41 +424,41 @@ public enum AyuTranslatorLabels {
     public static func deepLModeTitle(_ rawValue: String) -> String {
         switch rawValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "free":
-            return "Free API"
+            return AyuLocalization.string(.deepLModeFree)
         case "pro":
-            return "Pro API"
+            return AyuLocalization.string(.deepLModePro)
         case "deeplx":
-            return "DeepLX Custom"
+            return AyuLocalization.string(.deepLModeDeepLX)
         default:
-            return "Free API"
+            return AyuLocalization.string(.deepLModeFree)
         }
     }
 
     public static func deepLFormalityTitle(_ rawValue: String) -> String {
         switch rawValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "default":
-            return "Default"
+            return AyuLocalization.string(.deepLFormalityDefault)
         case "more":
-            return "More Formal"
+            return AyuLocalization.string(.deepLFormalityMore)
         case "less":
-            return "Less Formal"
+            return AyuLocalization.string(.deepLFormalityLess)
         default:
-            return "Default"
+            return AyuLocalization.string(.deepLFormalityDefault)
         }
     }
 
     public static func llmApiFormatTitle(_ rawValue: String) -> String {
         switch rawValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "openai_chat":
-            return "OpenAI Chat Completions"
+            return AyuLocalization.string(.llmFormatOpenAiChat)
         case "openai_responses":
-            return "OpenAI Responses"
+            return AyuLocalization.string(.llmFormatOpenAiResponses)
         case "anthropic":
-            return "Anthropic Messages"
+            return AyuLocalization.string(.llmFormatAnthropic)
         case "custom":
-            return "Custom Endpoint"
+            return AyuLocalization.string(.llmFormatCustom)
         default:
-            return "OpenAI Chat Completions"
+            return AyuLocalization.string(.llmFormatOpenAiChat)
         }
     }
 
@@ -462,7 +503,7 @@ public enum AyuTranslatorLabels {
             .filter { !$0.isEmpty }
             .joined(separator: " ")
         guard !collapsed.isEmpty else {
-            return "Default"
+            return AyuLocalization.string(.deepLFormalityDefault)
         }
         guard maxLength > 3, collapsed.count > maxLength else {
             return collapsed
@@ -660,8 +701,14 @@ public enum AyuUrlHygienePresentationBuilder {
     ) -> AyuUrlHygieneSummaryPresentation {
         let total = configuration.linkPreviewRules.count
         let enabled = configuration.linkPreviewRules.filter { $0.enabled }.count
-        let badge = "\(enabled)/\(total) active"
-        let detail = "\(enabled) of \(total) preview rules enabled"
+        let badge = AyuLocalization.format(.linkPreviewRulesCount, enabled, total)
+        let detail = AyuUIL10n.format(
+            en: "%d of %d preview rules enabled",
+            zhHans: "已启用 %d/%d 条预览改写规则",
+            ru: "Включено правил превью: %d из %d",
+            enabled,
+            total
+        )
 
         return AyuUrlHygieneSummaryPresentation(
             stripUrlTrackingParams: configuration.stripUrlTrackingParams,
@@ -695,16 +742,51 @@ public enum AyuUrlHygienePresentationBuilder {
         )
 
         var lines: [String] = [
-            isUnsafe ? "Unsafe External Scheme: Blocked" : "External Scheme: Safe",
+            isUnsafe
+                ? AyuUIL10n.text(
+                    en: "Unsafe External Scheme: Blocked",
+                    zhHans: "不安全的外部协议：已拦截",
+                    ru: "Небезопасная внешняя схема: заблокировано"
+                )
+                : AyuUIL10n.text(
+                    en: "External Scheme: Safe",
+                    zhHans: "外部协议：安全",
+                    ru: "Внешняя схема: безопасно"
+                ),
             didStrip
-                ? "Tracking Stripped: \(stripped)"
-                : "Tracking Stripped: No tracking parameters removed",
+                ? AyuUIL10n.format(
+                    en: "Tracking Stripped: %@",
+                    zhHans: "移除追踪参数：%@",
+                    ru: "Очищено от трекинга: %@",
+                    stripped
+                )
+                : AyuUIL10n.text(
+                    en: "Tracking Stripped: No tracking parameters removed",
+                    zhHans: "移除追踪参数：未发现可移除参数",
+                    ru: "Очищено от трекинга: трекинг-параметры не найдены"
+                ),
             didRewrite
-                ? "Preview Rewrite: \(rewritten)"
-                : "Preview Rewrite: No enabled rule matched",
+                ? AyuUIL10n.format(
+                    en: "Preview Rewrite: %@",
+                    zhHans: "预览改写结果：%@",
+                    ru: "Перезапись превью: %@",
+                    rewritten
+                )
+                : AyuUIL10n.text(
+                    en: "Preview Rewrite: No enabled rule matched",
+                    zhHans: "预览改写结果：未匹配已启用规则",
+                    ru: "Перезапись превью: совпадений по активным правилам нет"
+                ),
         ]
         if combined != trimmed {
-            lines.append("Effective Output (Current Toggles): \(combined)")
+            lines.append(
+                AyuUIL10n.format(
+                    en: "Effective Output (Current Toggles): %@",
+                    zhHans: "当前开关生效结果：%@",
+                    ru: "Итоговый URL (с текущими настройками): %@",
+                    combined
+                )
+            )
         }
 
         return AyuUrlLiveTestResult(

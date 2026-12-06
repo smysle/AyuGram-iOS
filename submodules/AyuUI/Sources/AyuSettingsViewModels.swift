@@ -92,49 +92,49 @@ public struct AyuGhostSummaryPresentation: Equatable, Sendable {
         let statusSubtitle: String
         if evaluation.isGhostModeActive {
             if activeCount == Self.totalFlagCount {
-                statusSubtitle = "Active — all \(Self.totalFlagCount) protections enabled"
+                statusSubtitle = AyuLocalization.format(.ghostStatusAllEnabled, Self.totalFlagCount)
             } else {
-                statusSubtitle = "Active (\(badgeText), locked flags preserved)"
+                statusSubtitle = AyuLocalization.format(.ghostStatusLockedPreserved, badgeText)
             }
         } else if activeCount > 0 {
-            statusSubtitle = "Partial (\(badgeText) protections active)"
+            statusSubtitle = AyuLocalization.format(.ghostStatusPartial, badgeText)
         } else {
-            statusSubtitle = "Off — normal Telegram presence"
+            statusSubtitle = AyuLocalization.string(.ghostStatusOff)
         }
 
         let flags: [AyuGhostFlagRowPresentation] = [
             AyuGhostFlagRowPresentation(
                 kind: .dontReadMessages,
-                title: "Don't Read Messages",
-                subtitle: "Suppress outgoing read receipts while clearing locally",
+                title: AyuLocalization.string(.ghostFlagDontReadMessages),
+                subtitle: AyuLocalization.string(.ghostFlagDontReadMessagesSub),
                 isEnabled: !settings.sendReadMessages,
                 isLocked: settings.sendReadMessagesLocked
             ),
             AyuGhostFlagRowPresentation(
                 kind: .dontSendOnline,
-                title: "Don't Send Online",
-                subtitle: "Suppress online presence packets",
+                title: AyuLocalization.string(.ghostFlagDontSendOnline),
+                subtitle: AyuLocalization.string(.ghostFlagDontSendOnlineSub),
                 isEnabled: !settings.sendOnlinePackets,
                 isLocked: settings.sendOnlinePacketsLocked
             ),
             AyuGhostFlagRowPresentation(
                 kind: .dontSendTyping,
-                title: "Don't Send Typing/Upload",
-                subtitle: "Hide typing, recording, and upload indicators",
+                title: AyuLocalization.string(.ghostFlagDontSendTyping),
+                subtitle: AyuLocalization.string(.ghostFlagDontSendTypingSub),
                 isEnabled: !settings.sendUploadProgress,
                 isLocked: settings.sendUploadProgressLocked
             ),
             AyuGhostFlagRowPresentation(
                 kind: .dontReadStories,
-                title: "Don't Read Stories",
-                subtitle: "View stories without marking them seen",
+                title: AyuLocalization.string(.ghostFlagDontReadStories),
+                subtitle: AyuLocalization.string(.ghostFlagDontReadStoriesSub),
                 isEnabled: !settings.sendReadStories,
                 isLocked: settings.sendReadStoriesLocked
             ),
             AyuGhostFlagRowPresentation(
                 kind: .sendOfflineAfterOnline,
-                title: "Send Offline After Online",
-                subtitle: "Send offline status shortly after going online",
+                title: AyuLocalization.string(.ghostFlagSendOfflineAfterOnline),
+                subtitle: AyuLocalization.string(.ghostFlagSendOfflineAfterOnlineSub),
                 isEnabled: settings.sendOfflinePacketAfterOnline,
                 isLocked: settings.sendOfflinePacketAfterOnlineLocked
             ),
@@ -257,10 +257,10 @@ public struct AyuMarksPreviewPresentation: Equatable, Sendable {
         let editedLine = trimmedEditedMark.isEmpty ? editedTime : "\(trimmedEditedMark) \(editedTime)"
 
         return AyuMarksPreviewPresentation(
-            deletedSampleText: "This message was deleted by the sender.",
+            deletedSampleText: AyuLocalization.string(.marksPreviewDeletedSample),
             deletedTimestampLine: deletedLine,
             deletedBubbleAlpha: configuration.semiTransparentDeletedMessages ? Self.semiTransparentAlpha : 1.0,
-            editedSampleText: "Edited message with saved revision history.",
+            editedSampleText: AyuLocalization.string(.marksPreviewEditedSample),
             editedTimestampLine: editedLine,
             deletedMark: configuration.deletedMark,
             editedMark: configuration.editedMark,
@@ -321,8 +321,8 @@ public struct AyuStorageStatsPresentation: Equatable, Sendable {
         let mediaText = AyuMessageDetailsBuilder.formatByteCount(clampedMedia)
         let totalText = AyuMessageDetailsBuilder.formatByteCount(total)
 
-        let summary = "\(stats.deletedCount) deleted • \(stats.editedCount) edited"
-        let detail = "DB \(dbText) • Media \(mediaText) • Total \(totalText)"
+        let summary = AyuLocalization.format(.storageStatsSummary, stats.deletedCount, stats.editedCount)
+        let detail = AyuLocalization.format(.storageStatsDetail, dbText, mediaText, totalText)
 
         return AyuStorageStatsPresentation(
             deletedCount: stats.deletedCount,
@@ -345,35 +345,35 @@ public enum AyuPreferencesLabels {
     public static func sendWithoutSoundTitle(_ option: AyuSendWithoutSoundOption) -> String {
         switch option {
         case .never:
-            return "Never"
+            return AyuLocalization.string(.sendWithoutSoundNever)
         case .inGhostMode:
-            return "In Ghost Mode"
+            return AyuLocalization.string(.sendWithoutSoundInGhost)
         case .always:
-            return "Always"
+            return AyuLocalization.string(.sendWithoutSoundAlways)
         }
     }
 
     public static func peerIdDisplayTitle(_ value: Int) -> String {
         switch AyuPeerIdDisplay(rawValue: value) ?? .botApi {
         case .hidden:
-            return "Hidden"
+            return AyuLocalization.string(.peerIdHidden)
         case .telegramApi:
-            return "Telegram API"
+            return AyuLocalization.string(.peerIdTelegramApi)
         case .botApi:
-            return "Bot API"
+            return AyuLocalization.string(.peerIdBotApi)
         }
     }
 
     public static func contextMenuVisibilityTitle(_ value: Int) -> String {
         switch value {
         case 0:
-            return "Hidden"
+            return AyuLocalization.string(.contextMenuHidden)
         case 1:
-            return "Visible"
+            return AyuLocalization.string(.contextMenuVisible)
         case 2:
-            return "Extended"
+            return AyuLocalization.string(.contextMenuExtended)
         default:
-            return "Extended"
+            return AyuLocalization.string(.contextMenuExtended)
         }
     }
 }
@@ -424,10 +424,12 @@ public enum AyuEditHistoryBuilder {
                 ? snapshot.editDate
                 : (snapshot.entityCreateDate > 0 ? snapshot.entityCreateDate : snapshot.date)
             let timestampText = AyuMessageDetailsBuilder.formatTimestamp(effectiveTimestamp, timeZone: timeZone)
-            let body = snapshot.text.isEmpty ? "(Empty text)" : snapshot.text
+            let body = snapshot.text.isEmpty
+                ? AyuUIL10n.text(en: "(Empty text)", zhHans: "（空文本）", ru: "(Пустой текст)")
+                : snapshot.text
             rows.append(
                 AyuEditRevisionRowPresentation(
-                    title: "Revision \(index + 1)",
+                    title: AyuLocalization.format(.editHistoryRevision, index + 1),
                     timestampText: timestampText,
                     bodyText: body,
                     isCurrent: false
@@ -440,12 +442,14 @@ public enum AyuEditHistoryBuilder {
             if let currentEditDate = currentEditDate, currentEditDate > 0 {
                 timestampText = AyuMessageDetailsBuilder.formatTimestamp(currentEditDate, timeZone: timeZone)
             } else {
-                timestampText = "Latest"
+                timestampText = AyuUIL10n.text(en: "Latest", zhHans: "最新", ru: "Последняя")
             }
-            let body = currentText.isEmpty ? "(Empty text)" : currentText
+            let body = currentText.isEmpty
+                ? AyuUIL10n.text(en: "(Empty text)", zhHans: "（空文本）", ru: "(Пустой текст)")
+                : currentText
             rows.append(
                 AyuEditRevisionRowPresentation(
-                    title: "Current Version",
+                    title: AyuLocalization.string(.editHistoryCurrentVersion),
                     timestampText: timestampText,
                     bodyText: body,
                     isCurrent: true
@@ -460,7 +464,14 @@ public enum AyuEditHistoryBuilder {
         messageId: Int64,
         rows: [AyuEditRevisionRowPresentation]
     ) -> String {
-        var lines: [String] = ["Edit History — Message #\(messageId)"]
+        let header = AyuUIL10n.format(
+            en: "%@ — Message #%lld",
+            zhHans: "%@ — 消息 #%lld",
+            ru: "%@ — Сообщение #%lld",
+            AyuLocalization.string(.editHistoryTitle),
+            messageId
+        )
+        var lines: [String] = [header]
         for row in rows {
             lines.append("")
             lines.append("[\(row.title)] \(row.timestampText)")
@@ -515,12 +526,31 @@ public enum AyuDeletedArchiveBuilder {
         timeZone: TimeZone = .current
     ) -> [AyuDeletedDialogRowPresentation] {
         return dialogs.map { entry in
-            let kindLabel = entry.dialogId >= 0 ? "Chat" : "Group / Channel"
+            let kindLabel = entry.dialogId >= 0
+                ? AyuUIL10n.text(en: "Chat", zhHans: "聊天", ru: "Чат")
+                : AyuUIL10n.text(en: "Group / Channel", zhHans: "群组 / 频道", ru: "Группа / Канал")
             let title = "\(kindLabel) \(entry.dialogId)"
-            let latestText = entry.latestTimestamp > 0
-                ? "Latest: \(AyuMessageDetailsBuilder.formatTimestamp(entry.latestTimestamp, timeZone: timeZone))"
-                : "Saved deleted messages"
-            let countLabel = entry.count == 1 ? "1 deleted" : "\(entry.count) deleted"
+            let latestText: String
+            if entry.latestTimestamp > 0 {
+                let formattedTime = AyuMessageDetailsBuilder.formatTimestamp(entry.latestTimestamp, timeZone: timeZone)
+                latestText = AyuUIL10n.format(
+                    en: "Latest: %@",
+                    zhHans: "最新：%@",
+                    ru: "Последнее: %@",
+                    formattedTime
+                )
+            } else {
+                latestText = AyuUIL10n.text(
+                    en: "Saved deleted messages",
+                    zhHans: "已保存的撤回消息",
+                    ru: "Сохранённые удалённые сообщения"
+                )
+            }
+            let countLabel = AyuUIL10n.text(
+                en: entry.count == 1 ? "1 deleted" : "\(entry.count) deleted",
+                zhHans: "\(entry.count) 条已删除",
+                ru: "\(entry.count) удал."
+            )
             return AyuDeletedDialogRowPresentation(
                 dialogId: entry.dialogId,
                 title: title,
@@ -546,11 +576,16 @@ public enum AyuDeletedArchiveBuilder {
                !authorName.isEmpty {
                 authorTitle = authorName
             } else if snapshot.isOutgoing {
-                authorTitle = "You"
+                authorTitle = AyuUIL10n.text(en: "You", zhHans: "你", ru: "Вы")
             } else if snapshot.fromId != 0 {
-                authorTitle = "User \(snapshot.fromId)"
+                authorTitle = "\(AyuLocalization.string(.shadowBanUser)) \(snapshot.fromId)"
             } else {
-                authorTitle = "Message #\(snapshot.messageId)"
+                authorTitle = AyuUIL10n.format(
+                    en: "Message #%lld",
+                    zhHans: "消息 #%lld",
+                    ru: "Сообщение #%lld",
+                    snapshot.messageId
+                )
             }
 
             let effectiveDate = snapshot.date > 0 ? snapshot.date : snapshot.entityCreateDate
@@ -559,14 +594,33 @@ public enum AyuDeletedArchiveBuilder {
             let mediaBadgeText: String?
             if let fileName = snapshot.fileName?.trimmingCharacters(in: .whitespacesAndNewlines),
                !fileName.isEmpty {
-                mediaBadgeText = "Archived Media: \(fileName)"
+                mediaBadgeText = AyuUIL10n.format(
+                    en: "Archived Media: %@",
+                    zhHans: "归档媒体：%@",
+                    ru: "Архив медиа: %@",
+                    fileName
+                )
             } else if let mediaPath = snapshot.mediaPath?.trimmingCharacters(in: .whitespacesAndNewlines),
                       !mediaPath.isEmpty {
                 let lastComponent = (mediaPath as NSString).lastPathComponent
-                mediaBadgeText = lastComponent.isEmpty ? "Archived Media" : "Archived Media: \(lastComponent)"
+                if lastComponent.isEmpty {
+                    mediaBadgeText = AyuUIL10n.text(en: "Archived Media", zhHans: "归档媒体", ru: "Архив медиа")
+                } else {
+                    mediaBadgeText = AyuUIL10n.format(
+                        en: "Archived Media: %@",
+                        zhHans: "归档媒体：%@",
+                        ru: "Архив медиа: %@",
+                        lastComponent
+                    )
+                }
             } else if let mediaType = snapshot.mediaType?.trimmingCharacters(in: .whitespacesAndNewlines),
                       !mediaType.isEmpty {
-                mediaBadgeText = "Media: \(mediaType)"
+                mediaBadgeText = AyuUIL10n.format(
+                    en: "Media: %@",
+                    zhHans: "媒体：%@",
+                    ru: "Медиа: %@",
+                    mediaType
+                )
             } else {
                 mediaBadgeText = nil
             }
@@ -581,8 +635,13 @@ public enum AyuDeletedArchiveBuilder {
                 bodyText = "[\(mediaBadgeText)]"
                 copyText = "[\(mediaBadgeText)]"
             } else {
-                bodyText = "(No text content)"
-                copyText = "Message #\(snapshot.messageId)"
+                bodyText = AyuUIL10n.text(en: "(No text content)", zhHans: "（无文本内容）", ru: "(Нет текста)")
+                copyText = AyuUIL10n.format(
+                    en: "Message #%lld",
+                    zhHans: "消息 #%lld",
+                    ru: "Сообщение #%lld",
+                    snapshot.messageId
+                )
             }
 
             return AyuDeletedMessageRowPresentation(

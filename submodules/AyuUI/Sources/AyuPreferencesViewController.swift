@@ -15,48 +15,58 @@ import UIKit
 public final class AyuPreferencesViewController: UITableViewController, AyuThemeableViewController {
     private enum Section: Int, CaseIterable {
         case ghostMode
+        case streamerAndQuickToggles
         case antiDeleteAndHistory
         case filtersAndBlocking
         case translator
         case urlHygiene
+        case appearanceAndSideload
         case chatAndInspector
         case backupAndRestore
 
         var headerTitle: String {
             switch self {
             case .ghostMode:
-                return "Ghost Mode"
+                return AyuLocalization.string(.sectionGhostMode)
+            case .streamerAndQuickToggles:
+                return AyuLocalization.string(.sectionStreamerAndQuickToggles)
             case .antiDeleteAndHistory:
-                return "Anti-Delete & Edit History"
+                return AyuLocalization.string(.sectionAntiDeleteAndHistory)
             case .filtersAndBlocking:
-                return "Filters & Blocking"
+                return AyuLocalization.string(.sectionFiltersAndBlocking)
             case .translator:
-                return "Translator"
+                return AyuLocalization.string(.sectionTranslator)
             case .urlHygiene:
-                return "URL Hygiene & Link Previews"
+                return AyuLocalization.string(.sectionUrlHygiene)
+            case .appearanceAndSideload:
+                return AyuLocalization.string(.sectionAppearanceAndSideload)
             case .chatAndInspector:
-                return "Chat & Inspector"
+                return AyuLocalization.string(.sectionChatAndInspector)
             case .backupAndRestore:
-                return "Backup & Restore"
+                return AyuLocalization.string(.sectionBackupAndRestore)
             }
         }
 
         var footerTitle: String? {
             switch self {
             case .ghostMode:
-                return "Tap the Ghost Mode row to expand all 5 flags. Lock individual flags to preserve them when toggling Master Ghost Mode."
+                return AyuLocalization.string(.sectionGhostModeFooter)
+            case .streamerAndQuickToggles:
+                return AyuLocalization.string(.sectionStreamerAndQuickTogglesFooter)
             case .antiDeleteAndHistory:
-                return "Deleted messages and edit revisions are stored locally in an encrypted SQLCipher database isolated from Telegram storage."
+                return AyuLocalization.string(.sectionAntiDeleteAndHistoryFooter)
             case .filtersAndBlocking:
-                return "Regex filters, shadow bans, and blocked-peer hiding run locally. When \"Apply Regex in Chats & Groups\" is off, regex filters apply only in broadcast channels."
+                return AyuLocalization.string(.sectionFiltersAndBlockingFooter)
             case .translator:
-                return "Configure Google, Yandex, Apple Native, DeepL, or custom LLM providers for message translation."
+                return AyuLocalization.string(.sectionTranslatorFooter)
             case .urlHygiene:
-                return "Clean tracking query parameters and rewrite social media URLs for richer link previews."
+                return AyuLocalization.string(.sectionUrlHygieneFooter)
+            case .appearanceAndSideload:
+                return AyuLocalization.string(.sectionAppearanceAndSideloadFooter)
             case .chatAndInspector:
-                return "Controls Force Copy in protected chats, exact timestamp seconds, Peer ID display format, and Message Details availability in message context menus."
+                return AyuLocalization.string(.sectionChatAndInspectorFooter)
             case .backupAndRestore:
-                return "Settings backup exports only non-default values in v1 JSON and strips all 10 secret keys. Filters backup uses v2 JSON compatible with AyuGram Desktop."
+                return AyuLocalization.string(.sectionBackupAndRestoreFooter)
             }
         }
     }
@@ -69,6 +79,13 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
         case markReadAfterAction
         case useScheduledMessages
         case sendWithoutSound
+
+        // Streamer Mode & Quick Toggles
+        case streamerMode
+        case showGhostToggleInChatList
+        case showStreamerToggleInChatList
+        case hideNotificationBadge
+        case hideNotificationCounters
 
         // Anti-Delete & Edit History
         case marksPreview
@@ -107,6 +124,10 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
         case disableOpenLinkWarning
         case linkPreviewRulesAndTester
 
+        // Appearance & Sideload
+        case appIcon
+        case sideloadDiagnostics
+
         // Chat & Inspector
         case forceCopy
         case showMessageSeconds
@@ -132,6 +153,8 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
     private let accountUserId: String
     private let numericUserId: Int64
     private let onDismiss: (() -> Void)?
+    private let currentAlternateIconName: (() -> String?)?
+    private let onSelectAppIcon: ((String?, @escaping (Bool) -> Void) -> Void)?
     private var palette: AyuThemePalette
 
     private var configuration: AyuConfiguration
@@ -140,21 +163,27 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
     private var storageStats: AyuStorageStatsPresentation
     private var filterSummary: AyuFilterSummaryPresentation
     private var urlHygieneSummary: AyuUrlHygieneSummaryPresentation
+    private var sideloadProfile: AyuSideloadProfile
     private var isGhostFlagsExpanded: Bool = false
 
     private nonisolated(unsafe) var settingsObserver: NSObjectProtocol?
     private nonisolated(unsafe) var historyObserver: NSObjectProtocol?
     private nonisolated(unsafe) var filterObserver: NSObjectProtocol?
+    private nonisolated(unsafe) var localizationObserver: NSObjectProtocol?
 
     public init(
         accountUserId: String,
         palette: AyuThemePalette = AyuThemePalette(),
-        onDismiss: (() -> Void)? = nil
+        onDismiss: (() -> Void)? = nil,
+        currentAlternateIconName: (() -> String?)? = nil,
+        onSelectAppIcon: ((String?, @escaping (Bool) -> Void) -> Void)? = nil
     ) {
         self.accountUserId = accountUserId
         self.numericUserId = Int64(accountUserId) ?? 0
         self.palette = palette
         self.onDismiss = onDismiss
+        self.currentAlternateIconName = currentAlternateIconName
+        self.onSelectAppIcon = onSelectAppIcon
 
         let currentConfig = AyuSettingsManager.shared.currentConfiguration
         self.configuration = currentConfig
@@ -169,9 +198,12 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             configuration: currentConfig
         )
         self.urlHygieneSummary = AyuUrlHygienePresentationBuilder.buildSummary(configuration: currentConfig)
+        self.sideloadProfile = AyuSideloadEnvironment.inspect(
+            supportsAlternateIcons: UIApplication.shared.supportsAlternateIcons
+        ).profile
 
         super.init(style: .insetGrouped)
-        self.title = "AyuGram Preferences"
+        self.title = AyuLocalization.string(.preferencesTitle)
     }
 
     @available(*, unavailable)
@@ -187,6 +219,9 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             NotificationCenter.default.removeObserver(observer)
         }
         if let observer = self.filterObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        if let observer = self.localizationObserver {
             NotificationCenter.default.removeObserver(observer)
         }
     }
@@ -208,7 +243,8 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
 
         if self.onDismiss != nil {
             self.navigationItem.rightBarButtonItem = UIBarButtonItem(
-                barButtonSystemItem: .done,
+                title: AyuLocalization.string(.done),
+                style: .done,
                 target: self,
                 action: #selector(self.doneTapped)
             )
@@ -244,6 +280,16 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             }
         }
 
+        self.localizationObserver = NotificationCenter.default.addObserver(
+            forName: AyuLocalization.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.reloadLocalization()
+            }
+        }
+
         self.applyThemePalette(self.palette)
         self.refreshFromManagers()
     }
@@ -263,6 +309,12 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
         if self.isViewLoaded {
             self.tableView.reloadData()
         }
+    }
+
+    public func reloadLocalization() {
+        self.title = AyuLocalization.string(.preferencesTitle)
+        self.navigationItem.rightBarButtonItem?.title = AyuLocalization.string(.done)
+        self.refreshFromManagers()
     }
 
     @objc private func doneTapped() {
@@ -309,7 +361,7 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             try AyuSettingsManager.shared.update(mutate)
         } catch {
             AyuToastHelper.show(
-                message: "Could not save setting",
+                message: AyuLocalization.string(.couldNotSaveSetting),
                 in: self,
                 palette: self.palette
             )
@@ -344,6 +396,15 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
                 .sendWithoutSound,
             ])
             return result
+
+        case .streamerAndQuickToggles:
+            return [
+                .streamerMode,
+                .showGhostToggleInChatList,
+                .showStreamerToggleInChatList,
+                .hideNotificationBadge,
+                .hideNotificationCounters,
+            ]
 
         case .antiDeleteAndHistory:
             return [
@@ -388,6 +449,12 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
                 .improveLinkPreviews,
                 .disableOpenLinkWarning,
                 .linkPreviewRulesAndTester,
+            ]
+
+        case .appearanceAndSideload:
+            return [
+                .appIcon,
+                .sideloadDiagnostics,
             ]
 
         case .chatAndInspector:
@@ -458,7 +525,11 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
                 do {
                     _ = try AyuGhostRuntime.setGhostModeEnabled(isOn, forAccountUserId: self.accountUserId)
                 } catch {
-                    AyuToastHelper.show(message: "Failed to toggle Ghost Mode", in: self, palette: self.palette)
+                    AyuToastHelper.show(
+                        message: AyuLocalization.string(.ghostToggleFailed),
+                        in: self,
+                        palette: self.palette
+                    )
                 }
             }
             return cell
@@ -492,12 +563,12 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
 
         case .globalGhostMode:
             let subtitle = self.configuration.useGlobalGhostMode
-                ? "Shared across all accounts"
-                : "Per-account (Account #\(self.accountUserId))"
+                ? AyuLocalization.string(.ghostGlobalModeShared)
+                : AyuLocalization.format(.ghostGlobalModePerAccount, self.accountUserId)
             return self.dequeueToggleCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Global Ghost Mode",
+                title: AyuLocalization.string(.ghostGlobalMode),
                 subtitle: subtitle,
                 isOn: self.configuration.useGlobalGhostMode
             ) { [weak self] isOn in
@@ -508,8 +579,8 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueToggleCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Mark Read After Action",
-                subtitle: "Mark chat read when sending a message or reacting",
+                title: AyuLocalization.string(.ghostMarkReadAfterAction),
+                subtitle: AyuLocalization.string(.ghostMarkReadAfterActionSub),
                 isOn: self.ghostSummary.markReadAfterAction
             ) { [weak self] isOn in
                 self?.mutateGhostAccountSettings { $0.markReadAfterAction = isOn }
@@ -519,8 +590,8 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueToggleCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Use Scheduled Messages (+12s)",
-                subtitle: "Schedule outgoing messages briefly while Ghost Mode is active",
+                title: AyuLocalization.string(.ghostUseScheduledMessages),
+                subtitle: AyuLocalization.string(.ghostUseScheduledMessagesSub),
                 isOn: self.ghostSummary.useScheduledMessages
             ) { [weak self] isOn in
                 self?.mutateGhostAccountSettings { $0.useScheduledMessages = isOn }
@@ -530,10 +601,77 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueValueCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Send Without Sound",
+                title: AyuLocalization.string(.ghostSendWithoutSound),
                 value: AyuPreferencesLabels.sendWithoutSoundTitle(self.ghostSummary.sendWithoutSound),
                 showsDisclosure: true
             )
+
+        case .streamerMode:
+            return self.dequeueToggleCell(
+                tableView: tableView,
+                indexPath: indexPath,
+                title: AyuLocalization.string(.streamerModeTitle),
+                subtitle: AyuLocalization.string(.streamerModeSubtitle),
+                isOn: self.configuration.streamerMode
+            ) { [weak self] isOn in
+                guard let self = self else {
+                    return
+                }
+                do {
+                    try AyuStreamerModeRuntime.setEnabled(isOn)
+                } catch {
+                    AyuToastHelper.show(
+                        message: AyuLocalization.string(.couldNotSaveSetting),
+                        in: self,
+                        palette: self.palette
+                    )
+                    self.refreshFromManagers()
+                }
+            }
+
+        case .showGhostToggleInChatList:
+            return self.dequeueToggleCell(
+                tableView: tableView,
+                indexPath: indexPath,
+                title: AyuLocalization.string(.showGhostToggleInChatList),
+                subtitle: AyuLocalization.string(.showGhostToggleInChatListSub),
+                isOn: self.configuration.showGhostToggleInDrawer
+            ) { [weak self] isOn in
+                self?.mutateConfiguration { $0.showGhostToggleInDrawer = isOn }
+            }
+
+        case .showStreamerToggleInChatList:
+            return self.dequeueToggleCell(
+                tableView: tableView,
+                indexPath: indexPath,
+                title: AyuLocalization.string(.showStreamerToggleInChatList),
+                subtitle: AyuLocalization.string(.showStreamerToggleInChatListSub),
+                isOn: self.configuration.showStreamerToggleInDrawer
+            ) { [weak self] isOn in
+                self?.mutateConfiguration { $0.showStreamerToggleInDrawer = isOn }
+            }
+
+        case .hideNotificationBadge:
+            return self.dequeueToggleCell(
+                tableView: tableView,
+                indexPath: indexPath,
+                title: AyuLocalization.string(.hideNotificationBadge),
+                subtitle: AyuLocalization.string(.hideNotificationBadgeSub),
+                isOn: self.configuration.hideNotificationBadge
+            ) { [weak self] isOn in
+                self?.mutateConfiguration { $0.hideNotificationBadge = isOn }
+            }
+
+        case .hideNotificationCounters:
+            return self.dequeueToggleCell(
+                tableView: tableView,
+                indexPath: indexPath,
+                title: AyuLocalization.string(.hideNotificationCounters),
+                subtitle: AyuLocalization.string(.hideNotificationCountersSub),
+                isOn: self.configuration.hideNotificationCounters
+            ) { [weak self] isOn in
+                self?.mutateConfiguration { $0.hideNotificationCounters = isOn }
+            }
 
         case .marksPreview:
             guard let cell = tableView.dequeueReusableCell(
@@ -549,8 +687,8 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueToggleCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Save Deleted Messages",
-                subtitle: "Preserve messages deleted by peers and display them inline",
+                title: AyuLocalization.string(.saveDeletedMessages),
+                subtitle: AyuLocalization.string(.saveDeletedMessagesSub),
                 isOn: self.configuration.saveDeletedMessages
             ) { [weak self] isOn in
                 self?.mutateConfiguration { $0.saveDeletedMessages = isOn }
@@ -560,8 +698,8 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueToggleCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Save Edit History",
-                subtitle: "Record previous versions whenever a message is edited",
+                title: AyuLocalization.string(.saveMessagesHistory),
+                subtitle: AyuLocalization.string(.saveMessagesHistorySub),
                 isOn: self.configuration.saveMessagesHistory
             ) { [weak self] isOn in
                 self?.mutateConfiguration { $0.saveMessagesHistory = isOn }
@@ -571,8 +709,8 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueToggleCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Save for Bots",
-                subtitle: "Also retain deleted messages and edits in bot chats",
+                title: AyuLocalization.string(.saveForBots),
+                subtitle: AyuLocalization.string(.saveForBotsSub),
                 isOn: self.configuration.saveForBots
             ) { [weak self] isOn in
                 self?.mutateConfiguration { $0.saveForBots = isOn }
@@ -582,29 +720,33 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueToggleCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Semi-Transparent Deleted Messages",
-                subtitle: "Render saved deleted bubbles at 55% opacity",
+                title: AyuLocalization.string(.semiTransparentDeleted),
+                subtitle: AyuLocalization.string(.semiTransparentDeletedSub),
                 isOn: self.configuration.semiTransparentDeletedMessages
             ) { [weak self] isOn in
                 self?.mutateConfiguration { $0.semiTransparentDeletedMessages = isOn }
             }
 
         case .deletedMark:
-            let display = self.configuration.deletedMark.isEmpty ? "(None)" : self.configuration.deletedMark
+            let display = self.configuration.deletedMark.isEmpty
+                ? "(\(AyuLocalization.string(.none)))"
+                : self.configuration.deletedMark
             return self.dequeueValueCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Deleted Mark",
+                title: AyuLocalization.string(.deletedMark),
                 value: display,
                 showsDisclosure: true
             )
 
         case .editedMark:
-            let display = self.configuration.editedMark.isEmpty ? "(None)" : self.configuration.editedMark
+            let display = self.configuration.editedMark.isEmpty
+                ? "(\(AyuLocalization.string(.none)))"
+                : self.configuration.editedMark
             return self.dequeueValueCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Edited Mark",
+                title: AyuLocalization.string(.editedMark),
                 value: display,
                 showsDisclosure: true
             )
@@ -613,7 +755,7 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueToggleCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Archive Media: Private Chats",
+                title: AyuLocalization.string(.archiveMediaPrivateChats),
                 subtitle: nil,
                 isOn: self.configuration.saveMediaInPrivateChats
             ) { [weak self] isOn in
@@ -624,7 +766,7 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueToggleCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Archive Media: Private Groups",
+                title: AyuLocalization.string(.archiveMediaPrivateGroups),
                 subtitle: nil,
                 isOn: self.configuration.saveMediaInPrivateGroups
             ) { [weak self] isOn in
@@ -635,7 +777,7 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueToggleCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Archive Media: Public Groups",
+                title: AyuLocalization.string(.archiveMediaPublicGroups),
                 subtitle: nil,
                 isOn: self.configuration.saveMediaInPublicGroups
             ) { [weak self] isOn in
@@ -646,7 +788,7 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueToggleCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Archive Media: Private Channels",
+                title: AyuLocalization.string(.archiveMediaPrivateChannels),
                 subtitle: nil,
                 isOn: self.configuration.saveMediaInPrivateChannels
             ) { [weak self] isOn in
@@ -657,7 +799,7 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueToggleCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Archive Media: Public Channels",
+                title: AyuLocalization.string(.archiveMediaPublicChannels),
                 subtitle: nil,
                 isOn: self.configuration.saveMediaInPublicChannels
             ) { [weak self] isOn in
@@ -678,7 +820,7 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueValueCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Browse Deleted Archive",
+                title: AyuLocalization.string(.browseDeletedArchive),
                 value: "\(self.storageStats.deletedCount)",
                 showsDisclosure: true
             )
@@ -687,7 +829,7 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueActionCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Clear Saved History",
+                title: AyuLocalization.string(.clearSavedHistory),
                 isDestructive: true
             )
 
@@ -695,8 +837,8 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueToggleCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Enable Filters",
-                subtitle: "Enable regex filters, shadow bans, and blocked-user hiding",
+                title: AyuLocalization.string(.enableFilters),
+                subtitle: AyuLocalization.string(.enableFiltersSub),
                 isOn: self.configuration.filtersEnabled
             ) { [weak self] isOn in
                 self?.mutateConfiguration { $0.filtersEnabled = isOn }
@@ -706,8 +848,8 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueToggleCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Apply Regex in Chats & Groups",
-                subtitle: "When off, regex patterns apply only in broadcast channels",
+                title: AyuLocalization.string(.filtersEnabledInChats),
+                subtitle: AyuLocalization.string(.filtersEnabledInChatsSub),
                 isOn: self.configuration.filtersEnabledInChats
             ) { [weak self] isOn in
                 self?.mutateConfiguration { $0.filtersEnabledInChats = isOn }
@@ -717,8 +859,8 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueToggleCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Hide Messages from Blocked Users",
-                subtitle: "Hide messages and forwards authored by blocked peers",
+                title: AyuLocalization.string(.hideFromBlocked),
+                subtitle: AyuLocalization.string(.hideFromBlockedSub),
                 isOn: self.configuration.hideFromBlocked
             ) { [weak self] isOn in
                 self?.mutateConfiguration { $0.hideFromBlocked = isOn }
@@ -728,8 +870,8 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueToggleCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Hide Replies to Blocked Users",
-                subtitle: "Also hide replies directed at blocked or shadow-banned peers",
+                title: AyuLocalization.string(.hideRepliesToBlocked),
+                subtitle: AyuLocalization.string(.hideRepliesToBlockedSub),
                 isOn: self.configuration.hideRepliesToBlocked
             ) { [weak self] isOn in
                 self?.mutateConfiguration { $0.hideRepliesToBlocked = isOn }
@@ -739,8 +881,8 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueToggleCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Filter Zalgo Text",
-                subtitle: "Strip excessive combining diacritics from incoming messages",
+                title: AyuLocalization.string(.filterZalgo),
+                subtitle: AyuLocalization.string(.filterZalgoSub),
                 isOn: self.configuration.filterZalgo
             ) { [weak self] isOn in
                 self?.mutateConfiguration { $0.filterZalgo = isOn }
@@ -750,7 +892,7 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueValueCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Add Filter in Context Menu",
+                title: AyuLocalization.string(.addFilterInContextMenu),
                 value: AyuPreferencesLabels.contextMenuVisibilityTitle(
                     self.configuration.showAddFilterInContextMenu
                 ),
@@ -761,7 +903,7 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueValueCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Manage Regex Filters",
+                title: AyuLocalization.string(.manageRegexFilters),
                 value: self.filterSummary.activeFiltersBadge,
                 showsDisclosure: true
             )
@@ -770,7 +912,7 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueValueCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Shadow Ban List",
+                title: AyuLocalization.string(.shadowBanList),
                 value: self.filterSummary.shadowBanBadge,
                 showsDisclosure: true
             )
@@ -779,7 +921,7 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueValueCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Translation Provider",
+                title: AyuLocalization.string(.translationProvider),
                 value: AyuTranslatorLabels.providerTitle(self.configuration.translationProvider),
                 showsDisclosure: true
             )
@@ -788,8 +930,8 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueToggleCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Keep Original After Translation",
-                subtitle: "Display translated text beneath the original message",
+                title: AyuLocalization.string(.keepOriginalAfterTranslation),
+                subtitle: AyuLocalization.string(.keepOriginalAfterTranslationSub),
                 isOn: self.configuration.keepOriginalAfterTranslation
             ) { [weak self] isOn in
                 self?.mutateConfiguration { $0.keepOriginalAfterTranslation = isOn }
@@ -799,8 +941,8 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueToggleCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Strip URL Tracking Params",
-                subtitle: "Remove utm_*, fbclid, si, and similar tracking query parameters",
+                title: AyuLocalization.string(.stripUrlTrackingParams),
+                subtitle: AyuLocalization.string(.stripUrlTrackingParamsSub),
                 isOn: self.configuration.stripUrlTrackingParams
             ) { [weak self] isOn in
                 self?.mutateConfiguration { $0.stripUrlTrackingParams = isOn }
@@ -810,8 +952,8 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueToggleCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Improve Link Previews",
-                subtitle: "Rewrite supported domains (X, TikTok, Reddit, Instagram, Pixiv)",
+                title: AyuLocalization.string(.improveLinkPreviews),
+                subtitle: AyuLocalization.string(.improveLinkPreviewsSub),
                 isOn: self.configuration.improveLinkPreviews
             ) { [weak self] isOn in
                 self?.mutateConfiguration { $0.improveLinkPreviews = isOn }
@@ -821,8 +963,8 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueToggleCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Disable Open Link Warning",
-                subtitle: "Skip external URL confirmation alerts for safe http/https links",
+                title: AyuLocalization.string(.disableOpenLinkWarning),
+                subtitle: AyuLocalization.string(.disableOpenLinkWarningSub),
                 isOn: self.configuration.disableOpenLinkWarning
             ) { [weak self] isOn in
                 self?.mutateConfiguration { $0.disableOpenLinkWarning = isOn }
@@ -832,8 +974,42 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueValueCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Link Preview Rules & Tester",
+                title: AyuLocalization.string(.linkPreviewRulesTitle),
                 value: self.urlHygieneSummary.activeRulesBadge,
+                showsDisclosure: true
+            )
+
+        case .appIcon:
+            let iconTitle: String
+            if let currentAlternateIconName = self.currentAlternateIconName {
+                let rawName = currentAlternateIconName()?.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let rawName, !rawName.isEmpty {
+                    iconTitle = AyuAppIconCatalog.localizedTitle(forAlternateIconName: rawName) ?? rawName
+                } else {
+                    iconTitle = AyuAppIconCatalog.allIcons[0].localizedTitle
+                }
+            } else {
+                iconTitle = AyuAppIconCatalog.descriptor(
+                    forId: self.configuration.appIcon
+                ).localizedTitle
+            }
+            return self.dequeueValueCell(
+                tableView: tableView,
+                indexPath: indexPath,
+                title: AyuLocalization.string(.appIconTitle),
+                value: iconTitle,
+                showsDisclosure: true
+            )
+
+        case .sideloadDiagnostics:
+            let profileTitle = AyuSideloadDiagnosticsViewController.profileDisplayTitle(
+                for: self.sideloadProfile
+            )
+            return self.dequeueValueCell(
+                tableView: tableView,
+                indexPath: indexPath,
+                title: AyuLocalization.string(.sideloadDiagnosticsTitle),
+                value: profileTitle,
                 showsDisclosure: true
             )
 
@@ -841,8 +1017,8 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueToggleCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Force Copy in Protected Chats",
-                subtitle: "Allow copying text and saving media in copy-protected chats",
+                title: AyuLocalization.string(.forceCopyTitle),
+                subtitle: AyuLocalization.string(.forceCopySubtitle),
                 isOn: self.configuration.forceCopy
             ) { [weak self] isOn in
                 self?.mutateConfiguration { $0.forceCopy = isOn }
@@ -852,8 +1028,8 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueToggleCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Show Message Seconds",
-                subtitle: "Display HH:mm:ss timestamps on chat messages",
+                title: AyuLocalization.string(.showMessageSeconds),
+                subtitle: AyuLocalization.string(.showMessageSecondsSub),
                 isOn: self.configuration.showMessageSeconds
             ) { [weak self] isOn in
                 self?.mutateConfiguration { $0.showMessageSeconds = isOn }
@@ -863,7 +1039,7 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueValueCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Peer ID Format",
+                title: AyuLocalization.string(.peerIdFormat),
                 value: AyuPreferencesLabels.peerIdDisplayTitle(self.configuration.showPeerId),
                 showsDisclosure: true
             )
@@ -872,7 +1048,7 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueValueCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Message Details in Context Menu",
+                title: AyuLocalization.string(.messageDetailsContextMenu),
                 value: AyuPreferencesLabels.contextMenuVisibilityTitle(
                     self.configuration.showMessageDetailsInContextMenu
                 ),
@@ -883,7 +1059,7 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueActionCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Export Settings Backup (JSON)",
+                title: AyuLocalization.string(.exportSettingsBackup),
                 isDestructive: false
             )
 
@@ -891,7 +1067,7 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueActionCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Import Settings Backup (JSON)",
+                title: AyuLocalization.string(.importSettingsBackup),
                 isDestructive: false
             )
 
@@ -899,7 +1075,7 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueActionCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Export Filters Backup (v2 JSON)",
+                title: AyuLocalization.string(.filtersExportV2),
                 isDestructive: false
             )
 
@@ -907,7 +1083,7 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueActionCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Import Filters Backup (v2 JSON)",
+                title: AyuLocalization.string(.filtersImportV2),
                 isDestructive: false
             )
 
@@ -915,7 +1091,7 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             return self.dequeueActionCell(
                 tableView: tableView,
                 indexPath: indexPath,
-                title: "Reset AyuGram Settings",
+                title: AyuLocalization.string(.resetSettings),
                 isDestructive: true
             )
         }
@@ -939,8 +1115,8 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
 
         case .deletedMark:
             self.presentMarkEditor(
-                title: "Deleted Mark",
-                message: "Prefix shown before deleted message timestamps.",
+                title: AyuLocalization.string(.deletedMark),
+                message: AyuLocalization.string(.deletedMarkPrompt),
                 currentValue: self.configuration.deletedMark,
                 defaultValue: "🧹"
             ) { [weak self] newValue in
@@ -949,8 +1125,8 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
 
         case .editedMark:
             self.presentMarkEditor(
-                title: "Edited Mark",
-                message: "Label shown beside edited message timestamps.",
+                title: AyuLocalization.string(.editedMark),
+                message: AyuLocalization.string(.editedMarkPrompt),
                 currentValue: self.configuration.editedMark,
                 defaultValue: "edited"
             ) { [weak self] newValue in
@@ -963,13 +1139,7 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
                 dialogId: nil,
                 palette: self.palette
             )
-            if let nav = self.navigationController {
-                nav.pushViewController(archiveVC, animated: true)
-            } else {
-                let nav = UINavigationController(rootViewController: archiveVC)
-                nav.overrideUserInterfaceStyle = self.palette.overrideUserInterfaceStyle
-                self.present(nav, animated: true)
-            }
+            AyuM2PresentationHelper.pushOrPresent(archiveVC, from: self, palette: self.palette)
 
         case .clearSavedHistory:
             self.presentClearHistoryConfirmation()
@@ -996,6 +1166,18 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
         case .linkPreviewRulesAndTester:
             let urlHygieneVC = AyuLinkPreviewRulesViewController(palette: self.palette)
             AyuM2PresentationHelper.pushOrPresent(urlHygieneVC, from: self, palette: self.palette)
+
+        case .appIcon:
+            let appIconVC = AyuAppIconViewController(
+                palette: self.palette,
+                currentAlternateIconName: self.currentAlternateIconName,
+                onSelectIcon: self.onSelectAppIcon
+            )
+            AyuM2PresentationHelper.pushOrPresent(appIconVC, from: self, palette: self.palette)
+
+        case .sideloadDiagnostics:
+            let diagnosticsVC = AyuSideloadDiagnosticsViewController(palette: self.palette)
+            AyuM2PresentationHelper.pushOrPresent(diagnosticsVC, from: self, palette: self.palette)
 
         case .peerIdFormat:
             self.presentPeerIdFormatPicker(sourceIndexPath: indexPath)
@@ -1029,6 +1211,8 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
             self.presentResetSettingsConfirmation()
 
         case .ghostFlag, .globalGhostMode, .markReadAfterAction, .useScheduledMessages,
+             .streamerMode, .showGhostToggleInChatList, .showStreamerToggleInChatList,
+             .hideNotificationBadge, .hideNotificationCounters,
              .marksPreview, .saveDeletedMessages, .saveMessagesHistory, .saveForBots,
              .semiTransparentDeleted, .saveMediaPrivateChats, .saveMediaPrivateGroups,
              .saveMediaPublicGroups, .saveMediaPrivateChannels, .saveMediaPublicChannels,
@@ -1140,10 +1324,15 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
 
     private func presentSendWithoutSoundPicker(sourceIndexPath: IndexPath) {
         let sheet = UIAlertController(
-            title: "Send Without Sound",
-            message: "Choose when outgoing messages are sent silently by default.",
+            title: AyuLocalization.string(.ghostSendWithoutSound),
+            message: AyuUIL10n.text(
+                en: "Choose when outgoing messages are sent silently by default.",
+                zhHans: "选择默认静音发送消息的条件。",
+                ru: "Выберите, когда исходящие сообщения отправляются без звука."
+            ),
             preferredStyle: .actionSheet
         )
+        sheet.overrideUserInterfaceStyle = self.palette.overrideUserInterfaceStyle
         let options: [AyuSendWithoutSoundOption] = [.never, .inGhostMode, .always]
         for option in options {
             let isSelected = self.ghostSummary.sendWithoutSound == option
@@ -1154,17 +1343,22 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
                 self?.mutateGhostAccountSettings { $0.sendWithoutSound = option.rawValue }
             })
         }
-        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        sheet.addAction(UIAlertAction(title: AyuLocalization.string(.cancel), style: .cancel))
         self.configurePopover(for: sheet, sourceIndexPath: sourceIndexPath)
         self.present(sheet, animated: true)
     }
 
     private func presentPeerIdFormatPicker(sourceIndexPath: IndexPath) {
         let sheet = UIAlertController(
-            title: "Peer ID Format",
-            message: "Choose how peer IDs are formatted across AyuGram inspector and profile surfaces.",
+            title: AyuLocalization.string(.peerIdFormat),
+            message: AyuUIL10n.text(
+                en: "Choose how peer IDs are formatted across AyuGram inspector and profile surfaces.",
+                zhHans: "选择 AyuGram 资料页与消息详情中 Peer ID 的显示格式。",
+                ru: "Выберите формат отображения Peer ID в профилях и инспекторе AyuGram."
+            ),
             preferredStyle: .actionSheet
         )
+        sheet.overrideUserInterfaceStyle = self.palette.overrideUserInterfaceStyle
         for raw in [0, 1, 2] {
             let isSelected = self.configuration.showPeerId == raw
             let title = isSelected
@@ -1174,17 +1368,22 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
                 self?.mutateConfiguration { $0.showPeerId = raw }
             })
         }
-        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        sheet.addAction(UIAlertAction(title: AyuLocalization.string(.cancel), style: .cancel))
         self.configurePopover(for: sheet, sourceIndexPath: sourceIndexPath)
         self.present(sheet, animated: true)
     }
 
     private func presentContextMenuVisibilityPicker(sourceIndexPath: IndexPath) {
         let sheet = UIAlertController(
-            title: "Message Details in Context Menu",
-            message: "Control when Message Details appears in the chat message context menu.",
+            title: AyuLocalization.string(.messageDetailsContextMenu),
+            message: AyuUIL10n.text(
+                en: "Control when Message Details appears in the chat message context menu.",
+                zhHans: "控制在聊天消息长按菜单中何时显示「消息详情」。",
+                ru: "Управляет отображением «Детали сообщения» в контекстном меню чата."
+            ),
             preferredStyle: .actionSheet
         )
+        sheet.overrideUserInterfaceStyle = self.palette.overrideUserInterfaceStyle
         for raw in [0, 1, 2] {
             let isSelected = self.configuration.showMessageDetailsInContextMenu == raw
             let title = isSelected
@@ -1194,17 +1393,22 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
                 self?.mutateConfiguration { $0.showMessageDetailsInContextMenu = raw }
             })
         }
-        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        sheet.addAction(UIAlertAction(title: AyuLocalization.string(.cancel), style: .cancel))
         self.configurePopover(for: sheet, sourceIndexPath: sourceIndexPath)
         self.present(sheet, animated: true)
     }
 
     private func presentAddFilterContextMenuVisibilityPicker(sourceIndexPath: IndexPath) {
         let sheet = UIAlertController(
-            title: "Add Filter in Context Menu",
-            message: "Control when \"Add Filter\" appears in the chat message context menu.",
+            title: AyuLocalization.string(.addFilterInContextMenu),
+            message: AyuUIL10n.text(
+                en: "Control when \"Add Filter\" appears in the chat message context menu.",
+                zhHans: "控制在聊天消息长按菜单中何时显示「添加过滤」。",
+                ru: "Управляет отображением «Добавить фильтр» в контекстном меню чата."
+            ),
             preferredStyle: .actionSheet
         )
+        sheet.overrideUserInterfaceStyle = self.palette.overrideUserInterfaceStyle
         for raw in [0, 1, 2] {
             let isSelected = self.configuration.showAddFilterInContextMenu == raw
             let title = isSelected
@@ -1214,7 +1418,7 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
                 self?.mutateConfiguration { $0.showAddFilterInContextMenu = raw }
             })
         }
-        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        sheet.addAction(UIAlertAction(title: AyuLocalization.string(.cancel), style: .cancel))
         self.configurePopover(for: sheet, sourceIndexPath: sourceIndexPath)
         self.present(sheet, animated: true)
     }
@@ -1227,16 +1431,22 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
         onSave: @escaping (String) -> Void
     ) {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.overrideUserInterfaceStyle = self.palette.overrideUserInterfaceStyle
         alert.addTextField { textField in
             textField.text = currentValue
             textField.placeholder = defaultValue
             textField.clearButtonMode = .whileEditing
         }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Default (\(defaultValue))", style: .default) { _ in
-            onSave(defaultValue)
-        })
-        alert.addAction(UIAlertAction(title: "Save", style: .default) { [weak alert] _ in
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.cancel), style: .cancel))
+        alert.addAction(
+            UIAlertAction(
+                title: "\(AyuLocalization.string(.deepLFormalityDefault)) (\(defaultValue))",
+                style: .default
+            ) { _ in
+                onSave(defaultValue)
+            }
+        )
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.save), style: .default) { [weak alert] _ in
             let nextText = alert?.textFields?.first?.text ?? ""
             onSave(nextText)
         })
@@ -1245,12 +1455,13 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
 
     private func presentClearHistoryConfirmation() {
         let alert = UIAlertController(
-            title: "Clear Saved History?",
-            message: "This permanently deletes all saved deleted messages, edit revisions, and archived media for this account.",
+            title: AyuLocalization.string(.clearSavedHistoryConfirmTitle),
+            message: AyuLocalization.string(.clearSavedHistoryConfirmMessage),
             preferredStyle: .alert
         )
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Clear History", style: .destructive) { [weak self] _ in
+        alert.overrideUserInterfaceStyle = self.palette.overrideUserInterfaceStyle
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.cancel), style: .cancel))
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.clear), style: .destructive) { [weak self] _ in
             guard let self = self else {
                 return
             }
@@ -1260,9 +1471,21 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
                     includeMedia: true
                 )
                 self.refreshStorageStats()
-                AyuToastHelper.show(message: "Saved History Cleared", in: self, palette: self.palette)
+                AyuToastHelper.show(
+                    message: AyuLocalization.string(.historyCleared),
+                    in: self,
+                    palette: self.palette
+                )
             } catch {
-                AyuToastHelper.show(message: "Failed to Clear History", in: self, palette: self.palette)
+                AyuToastHelper.show(
+                    message: AyuUIL10n.text(
+                        en: "Failed to Clear History",
+                        zhHans: "清除历史记录失败",
+                        ru: "Не удалось очистить историю"
+                    ),
+                    in: self,
+                    palette: self.palette
+                )
             }
         })
         self.present(alert, animated: true)
@@ -1275,7 +1498,15 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
                 prettyPrinted: true
             )
             guard let jsonString = String(data: data, encoding: .utf8) else {
-                AyuToastHelper.show(message: "Backup Encoding Failed", in: self, palette: self.palette)
+                AyuToastHelper.show(
+                    message: AyuUIL10n.text(
+                        en: "Backup encoding failed",
+                        zhHans: "备份编码失败",
+                        ru: "Ошибка кодирования резервной копии"
+                    ),
+                    in: self,
+                    palette: self.palette
+                )
                 return
             }
 
@@ -1304,96 +1535,186 @@ public final class AyuPreferencesViewController: UITableViewController, AyuTheme
                 }
             }
             self.present(activityVC, animated: true)
-            AyuToastHelper.show(message: "Backup JSON Copied to Clipboard", in: self, palette: self.palette)
+            AyuToastHelper.show(
+                message: AyuUIL10n.text(
+                    en: "Backup JSON copied to clipboard",
+                    zhHans: "设置备份 JSON 已复制到剪贴板",
+                    ru: "JSON резервной копии скопирован"
+                ),
+                in: self,
+                palette: self.palette
+            )
         } catch {
-            AyuToastHelper.show(message: "Failed to Export Backup", in: self, palette: self.palette)
+            AyuToastHelper.show(
+                message: AyuUIL10n.text(
+                    en: "Failed to export backup",
+                    zhHans: "导出备份失败",
+                    ru: "Не удалось экспортировать резервную копию"
+                ),
+                in: self,
+                palette: self.palette
+            )
         }
     }
 
     private func presentImportBackupAlert() {
         let alert = UIAlertController(
-            title: "Import Settings Backup",
-            message: "Paste a v1 AyuGram JSON backup below or import directly from clipboard.",
+            title: AyuLocalization.string(.importSettingsBackup),
+            message: AyuUIL10n.text(
+                en: "Paste a v1 AyuGram JSON backup below or import directly from clipboard.",
+                zhHans: "在下方粘贴 v1 格式的 AyuGram 设置 JSON 备份，或直接从剪贴板导入。",
+                ru: "Вставьте резервную копию настроек AyuGram (v1 JSON) ниже или импортируйте из буфера обмена."
+            ),
             preferredStyle: .alert
         )
+        alert.overrideUserInterfaceStyle = self.palette.overrideUserInterfaceStyle
         alert.addTextField { textField in
             textField.placeholder = "{\"schemaVersion\": 1, \"settings\": { ... }}"
             textField.clearButtonMode = .whileEditing
         }
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Import from Clipboard", style: .default) { [weak self] _ in
-            guard let self = self else {
-                return
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.cancel), style: .cancel))
+        alert.addAction(
+            UIAlertAction(
+                title: AyuUIL10n.text(
+                    en: "Import from Clipboard",
+                    zhHans: "从剪贴板导入",
+                    ru: "Импорт из буфера"
+                ),
+                style: .default
+            ) { [weak self] _ in
+                guard let self = self else {
+                    return
+                }
+                let pasted = UIPasteboard.general.string ?? ""
+                self.applyImportedBackup(jsonString: pasted)
             }
-            let pasted = UIPasteboard.general.string ?? ""
-            self.applyImportedBackup(jsonString: pasted)
-        })
-        alert.addAction(UIAlertAction(title: "Import", style: .default) { [weak self, weak alert] _ in
-            guard let self = self else {
-                return
+        )
+        alert.addAction(
+            UIAlertAction(
+                title: AyuUIL10n.text(en: "Import", zhHans: "导入", ru: "Импорт"),
+                style: .default
+            ) { [weak self, weak alert] _ in
+                guard let self = self else {
+                    return
+                }
+                let text = alert?.textFields?.first?.text ?? ""
+                self.applyImportedBackup(jsonString: text)
             }
-            let text = alert?.textFields?.first?.text ?? ""
-            self.applyImportedBackup(jsonString: text)
-        })
+        )
         self.present(alert, animated: true)
     }
 
     private func applyImportedBackup(jsonString: String) {
         let trimmed = jsonString.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            AyuToastHelper.show(message: "Backup JSON is empty", in: self, palette: self.palette)
+            AyuToastHelper.show(
+                message: AyuUIL10n.text(
+                    en: "Backup JSON is empty",
+                    zhHans: "备份 JSON 为空",
+                    ru: "JSON резервной копии пуст"
+                ),
+                in: self,
+                palette: self.palette
+            )
             return
         }
         do {
             let imported = try AyuBackupCodec.importBackup(from: trimmed)
             try AyuSettingsManager.shared.replaceConfiguration(imported)
-            AyuToastHelper.show(message: "Settings Backup Imported", in: self, palette: self.palette)
+            AyuToastHelper.show(
+                message: AyuLocalization.string(.backupImported),
+                in: self,
+                palette: self.palette
+            )
         } catch let codecError as AyuBackupCodecError {
             let reason: String
             switch codecError {
             case .payloadTooLarge:
-                reason = "Backup file exceeds 5 MB limit."
+                reason = AyuUIL10n.text(
+                    en: "Backup file exceeds 5 MB limit.",
+                    zhHans: "备份文件超过 5 MB 限制。",
+                    ru: "Размер файла резервной копии превышает 5 МБ."
+                )
             case .invalidJSON:
-                reason = "The provided text is not valid JSON."
+                reason = AyuUIL10n.text(
+                    en: "The provided text is not valid JSON.",
+                    zhHans: "提供的内容不是有效的 JSON 格式。",
+                    ru: "Указанный текст не является корректным JSON."
+                )
             case .rootNotObject:
-                reason = "Backup JSON root must be an object."
+                reason = AyuUIL10n.text(
+                    en: "Backup JSON root must be an object.",
+                    zhHans: "备份 JSON 的根节点必须是一个对象。",
+                    ru: "Корневой элемент JSON должен быть объектом."
+                )
             case .invalidSchemaVersion:
-                reason = "Unsupported backup schemaVersion (expected 1)."
+                reason = AyuUIL10n.text(
+                    en: "Unsupported backup schemaVersion (expected 1).",
+                    zhHans: "不支持的备份 schemaVersion（应为 1）。",
+                    ru: "Неподдерживаемая версия схемы резервной копии (ожидается 1)."
+                )
             case .settingsNotObject:
-                reason = "Backup \"settings\" field must be an object."
+                reason = AyuUIL10n.text(
+                    en: "Backup \"settings\" field must be an object.",
+                    zhHans: "备份中的 \"settings\" 字段必须是一个对象。",
+                    ru: "Поле \"settings\" в резервной копии должно быть объектом."
+                )
             case .encodingFailed:
-                reason = "Failed to encode sanitized settings."
+                reason = AyuUIL10n.text(
+                    en: "Failed to encode sanitized settings.",
+                    zhHans: "设置编码失败。",
+                    ru: "Не удалось закодировать настройки."
+                )
             }
-            let errorAlert = UIAlertController(title: "Import Failed", message: reason, preferredStyle: .alert)
-            errorAlert.addAction(UIAlertAction(title: "OK", style: .default))
+            let errorAlert = UIAlertController(
+                title: AyuLocalization.string(.backupImportFailed),
+                message: reason,
+                preferredStyle: .alert
+            )
+            errorAlert.overrideUserInterfaceStyle = self.palette.overrideUserInterfaceStyle
+            errorAlert.addAction(UIAlertAction(title: AyuLocalization.string(.ok), style: .default))
             self.present(errorAlert, animated: true)
         } catch {
             let errorAlert = UIAlertController(
-                title: "Import Failed",
-                message: "Could not apply imported configuration.",
+                title: AyuLocalization.string(.backupImportFailed),
+                message: AyuUIL10n.text(
+                    en: "Could not apply imported configuration.",
+                    zhHans: "无法应用导入的配置。",
+                    ru: "Не удалось применить импортированную конфигурацию."
+                ),
                 preferredStyle: .alert
             )
-            errorAlert.addAction(UIAlertAction(title: "OK", style: .default))
+            errorAlert.overrideUserInterfaceStyle = self.palette.overrideUserInterfaceStyle
+            errorAlert.addAction(UIAlertAction(title: AyuLocalization.string(.ok), style: .default))
             self.present(errorAlert, animated: true)
         }
     }
 
     private func presentResetSettingsConfirmation() {
         let alert = UIAlertController(
-            title: "Reset AyuGram Settings?",
-            message: "All AyuGram preferences will be restored to their default values.",
+            title: AyuLocalization.string(.resetSettingsConfirmTitle),
+            message: AyuLocalization.string(.resetSettingsConfirmMessage),
             preferredStyle: .alert
         )
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Reset", style: .destructive) { [weak self] _ in
+        alert.overrideUserInterfaceStyle = self.palette.overrideUserInterfaceStyle
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.cancel), style: .cancel))
+        alert.addAction(UIAlertAction(title: AyuLocalization.string(.reset), style: .destructive) { [weak self] _ in
             guard let self = self else {
                 return
             }
             do {
                 try AyuSettingsManager.shared.resetToDefaults()
-                AyuToastHelper.show(message: "Settings Reset to Defaults", in: self, palette: self.palette)
+                AyuToastHelper.show(
+                    message: AyuLocalization.string(.settingsResetDone),
+                    in: self,
+                    palette: self.palette
+                )
             } catch {
-                AyuToastHelper.show(message: "Failed to Reset Settings", in: self, palette: self.palette)
+                AyuToastHelper.show(
+                    message: AyuLocalization.string(.couldNotSaveSetting),
+                    in: self,
+                    palette: self.palette
+                )
             }
         })
         self.present(alert, animated: true)
@@ -1483,6 +1804,7 @@ private final class AyuMasterGhostCell: UITableViewCell {
         onToggle: @escaping (Bool) -> Void
     ) {
         self.backgroundColor = palette.sectionBackgroundColor
+        self.titleLabel.text = AyuLocalization.string(.ghostModeTitle)
         self.titleLabel.textColor = palette.primaryTextColor
         self.subtitleLabel.text = summary.statusSubtitle
         self.subtitleLabel.textColor = palette.secondaryTextColor
@@ -1591,8 +1913,8 @@ private final class AyuGhostFlagCell: UITableViewCell {
             ? palette.accentColor.withAlphaComponent(0.14)
             : palette.secondaryTextColor.withAlphaComponent(0.10)
         self.lockButton.accessibilityLabel = flag.isLocked
-            ? "Unlock \(flag.title)"
-            : "Lock \(flag.title)"
+            ? AyuUIL10n.format(en: "Unlock %@", zhHans: "解锁 %@", ru: "Разблокировать %@", flag.title)
+            : AyuUIL10n.format(en: "Lock %@", zhHans: "锁定 %@", ru: "Закрепить %@", flag.title)
 
         self.toggleSwitch.onTintColor = palette.accentColor
         self.toggleSwitch.isOn = flag.isEnabled
@@ -1804,6 +2126,11 @@ private final class AyuStorageStatsCell: UITableViewCell {
 
     func configure(stats: AyuStorageStatsPresentation, palette: AyuThemePalette) {
         self.backgroundColor = palette.sectionBackgroundColor
+        self.titleLabel.text = AyuUIL10n.text(
+            en: "Local Archive Storage",
+            zhHans: "本地归档存储",
+            ru: "Локальный архив"
+        )
         self.titleLabel.textColor = palette.primaryTextColor
         self.summaryLabel.text = stats.summaryText
         self.summaryLabel.textColor = palette.accentColor
@@ -1889,6 +2216,11 @@ private final class AyuMarksPreviewCell: UITableViewCell {
 
     func configure(preview: AyuMarksPreviewPresentation, palette: AyuThemePalette) {
         self.backgroundColor = palette.sectionBackgroundColor
+        self.headerLabel.text = AyuUIL10n.text(
+            en: "LIVE MARKS PREVIEW",
+            zhHans: "实时标记预览",
+            ru: "ПРЕДПРОСМОТР МЕТОК"
+        )
         self.headerLabel.textColor = palette.secondaryTextColor
 
         let bubbleFill = palette.isDark
